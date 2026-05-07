@@ -46,6 +46,38 @@ resource "aws_cloudfront_function" "spa_rewrite" {
   EOT
 }
 
+# II-2: viewer-response function injects modern security headers on every
+# response. Mozilla Observatory grade A+ target.
+resource "aws_cloudfront_function" "security_headers" {
+  name    = "${var.project}-${var.name}-security-headers"
+  runtime = "cloudfront-js-2.0"
+  comment = "Inject HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy"
+  publish = true
+  code    = <<-EOT
+    function handler(event) {
+      var resp = event.response;
+      var h = resp.headers;
+      h['strict-transport-security'] = { value: 'max-age=63072000; includeSubDomains; preload' };
+      h['x-content-type-options']    = { value: 'nosniff' };
+      h['x-frame-options']           = { value: 'DENY' };
+      h['referrer-policy']           = { value: 'strict-origin-when-cross-origin' };
+      h['permissions-policy']        = { value: 'geolocation=(), camera=(), microphone=(self), interest-cohort=()' };
+      h['content-security-policy']   = { value:
+        "default-src 'self'; " +
+        "script-src 'self'; " +
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+        "font-src 'self' https://fonts.gstatic.com data:; " +
+        "img-src 'self' data: https:; " +
+        "connect-src 'self' https://api.lupabr.com https://*.amazoncognito.com https://cognito-idp.us-east-1.amazonaws.com; " +
+        "frame-ancestors 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self' https://auth.lupabr.com"
+      };
+      return resp;
+    }
+  EOT
+}
+
 resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
@@ -75,6 +107,11 @@ resource "aws_cloudfront_distribution" "this" {
         function_arn = aws_cloudfront_function.spa_rewrite[0].arn
       }
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.security_headers.arn
+    }
   }
 
   # Long-cache behaviour for hashed assets (Vite emits /assets/* with content hashes)
@@ -86,6 +123,11 @@ resource "aws_cloudfront_distribution" "this" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.security_headers.arn
+    }
   }
 
   # SPA fallback: any 403/404 from S3 is rewritten to 200 /index.html so that

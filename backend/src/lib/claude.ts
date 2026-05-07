@@ -3,6 +3,18 @@ import { type FinalAnswer, TOOLS, dispatchTool } from '../tools/portal-tools';
 
 const MODEL = process.env.CLAUDE_MODEL ?? 'claude-sonnet-4-6';
 const MAX_TOOL_ROUNDS = 8;
+// III-2: hard cap on cumulative tokens per /ask request. ~16k tokens ≈ $0.50.
+const TOKEN_BUDGET = Number.parseInt(process.env.ASK_TOKEN_BUDGET ?? '16000', 10);
+
+const BUDGET_EXCEEDED_ANSWER: FinalAnswer = {
+  blocks: [
+    {
+      kind: 'body',
+      text: 'Sua pergunta exigiu mais consultas do que comporta um único pedido. Tente reformular ou divida em partes — você pode pedir, por exemplo, "quanto a Saúde gastou em diárias em 2024" e depois "e em 2023" como conversas separadas.',
+    },
+  ],
+  sources: [],
+};
 
 const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
 
@@ -42,6 +54,9 @@ export async function runChat(args: {
     { role: 'user', content: args.question },
   ];
 
+  // III-2: cumulative token tracking
+  let tokensUsed = 0;
+
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const res = await client.messages.create({
       model: MODEL,
@@ -50,6 +65,8 @@ export async function runChat(args: {
       tools: TOOLS,
       messages,
     });
+
+    tokensUsed += (res.usage?.input_tokens ?? 0) + (res.usage?.output_tokens ?? 0);
 
     const toolUses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     const finalize = toolUses.find((t) => t.name === 'finalize_answer');
@@ -66,6 +83,18 @@ export async function runChat(args: {
       throw new Error(
         `Claude stopped without finalize_answer (stop_reason=${res.stop_reason}). Likely a model error.`,
       );
+    }
+
+    // III-2: budget exceeded — abort with a graceful PT-BR answer rather than
+    // running another expensive round.
+    if (tokensUsed > TOKEN_BUDGET) {
+      console.warn('token budget exceeded', {
+        tokensUsed,
+        budget: TOKEN_BUDGET,
+        round,
+        lastTools: toolUses.map((t) => t.name),
+      });
+      return { answer: BUDGET_EXCEEDED_ANSWER, assistantTextForLog: '[budget-aborted]' };
     }
 
     messages.push({ role: 'assistant', content: res.content });

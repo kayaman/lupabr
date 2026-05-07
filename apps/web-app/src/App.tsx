@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Answer, renderBlock } from './components/Answer';
+import { AuthErrorCard } from './components/AuthErrorCard';
+import { AuthExpiredModal } from './components/AuthExpiredModal';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
-import { ask, listConversations } from './lib/api';
+import { AuthExpiredError, QuotaExceededError, ask, listConversations } from './lib/api';
 import { getCurrentUserOrNull, login } from './lib/auth';
+import {
+  type CognitoCallbackError,
+  clearCallbackError,
+  readCallbackError,
+} from './lib/auth-callback';
 import type { AnswerBlock, ChatTurn, ConversationSummary, Source } from './types';
+
+const COMPOSER_DRAFT_KEY = 'lupabr.composer.draft';
 
 const SAMPLE_SOURCES: Source[] = [
   {
@@ -123,10 +132,15 @@ export function App() {
   const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authExpired, setAuthExpired] = useState(false);
+  const [callbackError, setCallbackError] = useState<CognitoCallbackError | null>(() =>
+    readCallbackError(),
+  );
 
   useEffect(() => {
     void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
-  }, []);
+    if (callbackError) clearCallbackError();
+  }, [callbackError]);
 
   useEffect(() => {
     if (!authed) return;
@@ -168,11 +182,18 @@ export function App() {
       });
       setActiveId(res.conversationId);
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : 'Não foi possível obter a resposta. Tente novamente em instantes.',
-      );
+      if (e instanceof AuthExpiredError) {
+        sessionStorage.setItem(COMPOSER_DRAFT_KEY, q);
+        setAuthExpired(true);
+      } else if (e instanceof QuotaExceededError) {
+        setError(e.serverMessage || 'Você atingiu o limite diário de perguntas.');
+      } else {
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Não foi possível obter a resposta. Tente novamente em instantes.',
+        );
+      }
     } finally {
       setPending(false);
     }
@@ -190,6 +211,10 @@ export function App() {
 
   return (
     <div className="app">
+      {callbackError && (
+        <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
+      )}
+      {authExpired && <AuthExpiredModal onDismiss={() => setAuthExpired(false)} />}
       <Header />
       <div className="app-main">
         <Sidebar

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type ComposerProps = {
   onSend: (q: string) => void;
@@ -6,10 +6,17 @@ type ComposerProps = {
 };
 
 const MAX_HEIGHT = 200;
+const DRAFT_KEY = 'lupabr.composer.draft';
 
 export function Composer({ onSend, disabled }: ComposerProps) {
-  const [val, setVal] = useState('');
+  const [val, setVal] = useState(() => sessionStorage.getItem(DRAFT_KEY) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  // V-2: restore saved draft on mount (re-auth flow); clear once consumed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally mount-only
+  useEffect(() => {
+    if (val) sessionStorage.removeItem(DRAFT_KEY);
+  }, []);
 
   const send = () => {
     const trimmed = val.trim();

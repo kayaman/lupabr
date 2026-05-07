@@ -3,6 +3,32 @@ import { getIdToken } from './auth';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.com').replace(/\/$/, '');
 
+/**
+ * V-2: thrown when the API returns 401. The caller should prompt the user to
+ * re-authenticate and preserve any in-progress work (e.g., composer draft).
+ */
+export class AuthExpiredError extends Error {
+  constructor() {
+    super('Sessão expirada');
+    this.name = 'AuthExpiredError';
+  }
+}
+
+/**
+ * Thrown when the API returns 429 (daily quota exceeded). Includes seconds
+ * until the next midnight in the user's timezone.
+ */
+export class QuotaExceededError extends Error {
+  readonly retryAfterSeconds: number;
+  readonly serverMessage: string;
+  constructor(retryAfterSeconds: number, serverMessage: string) {
+    super('Limite diário atingido');
+    this.name = 'QuotaExceededError';
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.serverMessage = serverMessage;
+  }
+}
+
 export type AskRequest = {
   conversationId?: string;
   question: string;
@@ -27,9 +53,17 @@ async function authedFetch(path: string, init?: RequestInit): Promise<Response> 
   headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (res.status === 401) {
+    throw new AuthExpiredError();
+  }
+  if (res.status === 429) {
+    const body = await res.json().catch(() => ({ message: '' }));
+    const retryAfter = Number.parseInt(res.headers.get('Retry-After') ?? '0', 10) || 0;
+    throw new QuotaExceededError(retryAfter, String(body.message ?? ''));
+  }
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`API ${res.status} ${res.statusText}: ${text}`);
+    const body = await res.json().catch(() => ({ message: 'Erro inesperado' }));
+    throw new Error(String(body.message ?? `API ${res.status}`));
   }
   return res;
 }

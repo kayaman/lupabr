@@ -641,6 +641,103 @@ textarea {
   }
 }
 
+/* V-2 / V-3: auth modal + callback error card */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 27, 44, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+.modal {
+  background: var(--paper-50);
+  border: 1px solid var(--ink-200);
+  border-radius: 12px;
+  padding: 28px 28px 22px;
+  max-width: 480px;
+  width: 100%;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal-title {
+  font: 500 22px / 1.2 var(--font-serif);
+  color: var(--ink-900);
+  margin: 0;
+}
+.modal-body {
+  font: 400 15px / 1.5 var(--font-sans);
+  color: var(--ink-800);
+  margin: 0;
+}
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.auth-error {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  background: var(--paper-100);
+  border: 1px solid var(--ink-300);
+  border-left: 4px solid var(--amarelo-500);
+  padding: 14px 18px;
+  max-width: 520px;
+  width: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-md);
+}
+.auth-error-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+.auth-error-body {
+  font: 400 14px / 1.5 var(--font-sans);
+  color: var(--ink-900);
+  margin: 0;
+}
+.auth-error-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-primary-sm {
+  background: var(--ink-900);
+  color: var(--paper-50);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: 600 13px / 1 var(--font-sans);
+}
+.btn-primary-sm:hover {
+  background: var(--ink-700);
+}
+.btn-ghost-sm {
+  background: transparent;
+  color: var(--ink-700);
+  border: 1px solid var(--ink-200);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: 500 13px / 1 var(--font-sans);
+}
+.btn-ghost-sm:hover {
+  background: var(--paper-100);
+  color: var(--ink-900);
+}
+
 @media (max-width: 1100px) {
   .app-main {
     grid-template-columns: var(--sidebar-w) 1fr;
