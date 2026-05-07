@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run -w apps/web-app build
+      - run: npm run -w backend build
+      - run: npm test --if-present
+
+  terraform-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run -w backend build
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
+          aws-region: us-east-1
+      - name: terraform fmt
+        run: terraform -chdir=infra/terraform fmt -check -recursive
+      - name: terraform init
+        run: terraform -chdir=infra/terraform init -input=false
+      - name: terraform validate
+        run: terraform -chdir=infra/terraform validate
+      - name: terraform plan
+        id: plan
+        run: terraform -chdir=infra/terraform plan -no-color -input=false -out=plan.bin
+        continue-on-error: true
+      - name: comment plan
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        with:
+          script: |
+            const { execSync } = require('node:child_process');
+            const plan = execSync('terraform -chdir=infra/terraform show -no-color plan.bin', { encoding: 'utf8' });
+            const truncated = plan.length > 60000 ? plan.slice(0, 60000) + '\n…\n[truncated]' : plan;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `### Terraform plan — ${process.env.PLAN_OUTCOME}\n\n<details><summary>show</summary>\n\n\`\`\`hcl\n${truncated}\n\`\`\`\n\n</details>`,
+            });
+      - name: fail if plan failed
+        if: steps.plan.outcome != 'success'
+        run: exit 1

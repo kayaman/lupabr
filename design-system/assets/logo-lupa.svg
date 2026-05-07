@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" width="520" height="140">
+  <g transform="translate(8,16)">
+    <circle cx="50" cy="50" r="40" fill="none" stroke="#F4C400" stroke-width="4"></circle>
+    <circle cx="50" cy="50" r="36" fill="none" stroke="#103670" stroke-width="7"></circle>
+    <circle cx="50" cy="50" r="9" fill="#28A05F"></circle>
+    <rect x="76" y="76" width="42" height="9" rx="4.5" transform="rotate(45 76 76)" fill="#103670"></rect>
+  </g>
+  <text x="140" y="92" font-family="Fraunces, Georgia, serif" font-size="76" font-weight="500" letter-spacing="-2" fill="#103670">Lupa<tspan fill="#28A05F">.</tspan></text>
+  <text x="142" y="118" font-family="Inter, sans-serif" font-size="14" font-weight="600" letter-spacing="3" fill="#3266B5">BRASIL</text>
+</svg>
