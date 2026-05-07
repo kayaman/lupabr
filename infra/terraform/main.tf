@@ -62,14 +62,15 @@ data "aws_secretsmanager_secret" "portal" {
 module "auth" {
   source = "./modules/auth"
 
-  project       = var.project
-  stage         = var.stage
-  domain        = var.domain
-  zone_id       = data.aws_route53_zone.primary.zone_id
-  acm_cert_arn  = aws_acm_certificate_validation.wildcard.certificate_arn
-  app_callback  = "https://app.${var.domain}/"
-  app_logout    = "https://app.${var.domain}/"
-  marketing_url = "https://${var.domain}/"
+  project              = var.project
+  stage                = var.stage
+  domain               = var.domain
+  zone_id              = data.aws_route53_zone.primary.zone_id
+  acm_cert_arn         = aws_acm_certificate_validation.wildcard.certificate_arn
+  app_callback         = "https://app.${var.domain}/"
+  app_logout           = "https://app.${var.domain}/"
+  marketing_url        = "https://${var.domain}/"
+  presignup_lambda_arn = module.api.presignup_function_arn
 
   depends_on = [module.marketing]
 }
@@ -142,6 +143,16 @@ module "github_oidc_role" {
   web_app_bucket_arn         = module.web_app.bucket_arn
   marketing_distribution_arn = module.marketing.distribution_arn
   web_app_distribution_arn   = module.web_app.distribution_arn
+}
+
+# Closed-beta: cross-module wire — Cognito's user pool needs permission to
+# invoke the PreSignUp Lambda. Lives here to break the api ↔ auth cycle.
+resource "aws_lambda_permission" "cognito_invoke_presignup" {
+  statement_id  = "AllowExecutionFromCognitoPreSignUp"
+  action        = "lambda:InvokeFunction"
+  function_name = module.api.presignup_function_arn
+  principal     = "cognito-idp.amazonaws.com"
+  source_arn    = module.auth.user_pool_arn
 }
 
 # ---- IX-1: AWS Budgets cost alerts ----

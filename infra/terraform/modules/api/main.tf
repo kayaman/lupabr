@@ -55,6 +55,15 @@ resource "aws_iam_role_policy" "runtime" {
   policy = data.aws_iam_policy_document.runtime.json
 }
 
+# Closed-beta: PreSignUp Lambda only needs to GetItem on ALLOW#* keys.
+data "aws_iam_policy_document" "presignup_runtime" {
+  statement {
+    sid       = "DDBAllowlistRead"
+    actions   = ["dynamodb:GetItem"]
+    resources = [var.ddb_table_arn]
+  }
+}
+
 # ---- Lambda zips (built by `npm run build:backend` before terraform apply) ----
 data "archive_file" "ask" {
   type        = "zip"
@@ -66,6 +75,12 @@ data "archive_file" "conversations" {
   type        = "zip"
   source_dir  = "${var.lambda_artifacts_path}/conversations"
   output_path = "${path.module}/.builds/conversations.zip"
+}
+
+data "archive_file" "presignup" {
+  type        = "zip"
+  source_dir  = "${var.lambda_artifacts_path}/presignup"
+  output_path = "${path.module}/.builds/presignup.zip"
 }
 
 locals {
@@ -129,6 +144,49 @@ resource "aws_cloudwatch_log_group" "conversations" {
   name              = "/aws/lambda/${aws_lambda_function.conversations.function_name}"
   retention_in_days = 30
 }
+
+# Closed-beta: PreSignUp gate Lambda. Tiny — just a DDB GetItem twice.
+resource "aws_iam_role" "presignup" {
+  name               = "${var.project}-${var.stage}-presignup"
+  assume_role_policy = data.aws_iam_policy_document.trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "presignup_logs" {
+  role       = aws_iam_role.presignup.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "presignup_runtime" {
+  role   = aws_iam_role.presignup.id
+  policy = data.aws_iam_policy_document.presignup_runtime.json
+}
+
+resource "aws_lambda_function" "presignup" {
+  function_name    = "${var.project}-${var.stage}-presignup"
+  role             = aws_iam_role.presignup.arn
+  handler          = "index.handler"
+  runtime          = "nodejs20.x"
+  filename         = data.archive_file.presignup.output_path
+  source_code_hash = data.archive_file.presignup.output_base64sha256
+  memory_size      = 256
+  timeout          = 5
+  architectures    = ["arm64"]
+
+  environment {
+    variables = {
+      DDB_TABLE = var.ddb_table_name
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_group" "presignup" {
+  name              = "/aws/lambda/${aws_lambda_function.presignup.function_name}"
+  retention_in_days = 30
+}
+
+# NOTE: aws_lambda_permission.cognito_invoke_presignup lives in root main.tf
+# to avoid the api ↔ auth circular dependency (api can't import user_pool_arn
+# while auth imports presignup_lambda_arn).
 
 # ---- HTTP API Gateway with JWT authorizer ----
 resource "aws_apigatewayv2_api" "this" {

@@ -13,6 +13,7 @@ await mkdir(dist, { recursive: true });
 const handlers = [
   { name: 'ask', entry: 'src/handlers/ask.ts' },
   { name: 'conversations', entry: 'src/handlers/conversations.ts' },
+  { name: 'presignup', entry: 'src/handlers/presignup.ts' },
 ];
 
 for (const h of handlers) {
