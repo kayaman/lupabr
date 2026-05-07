@@ -2,19 +2,24 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 
 const client = new SecretsManagerClient({});
 
-const cache = new Map<string, string>();
-
 /**
- * Fetch a secret value as a plain string. The secret may be stored as either:
- *   - a raw plaintext token, or
- *   - a JSON object — in which case the first string-valued key is returned (or `value` if present).
- *
- * Cached in module scope so subsequent invocations within the same Lambda warm container
- * skip the SecretsManager call entirely.
+ * III-7: TTL'd in-memory cache. Rotations propagate within `ttlMs` to running
+ * Lambda warm containers; a 401 from upstream invalidates the entry immediately.
  */
+const TTL_MS = Number.parseInt(process.env.SECRETS_CACHE_TTL_MS ?? '3600000', 10); // 1h
+
+type CacheEntry = { value: string; fetchedAt: number };
+
+const cache = new Map<string, CacheEntry>();
+
+function freshEnough(entry: CacheEntry): boolean {
+  return Date.now() - entry.fetchedAt < TTL_MS;
+}
+
 async function getSecretString(secretId: string): Promise<string> {
   const cached = cache.get(secretId);
-  if (cached) return cached;
+  if (cached && freshEnough(cached)) return cached.value;
+
   const res = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
   if (!res.SecretString) throw new Error(`Secret ${secretId} has no SecretString`);
 
@@ -32,8 +37,17 @@ async function getSecretString(secretId: string): Promise<string> {
       // not JSON; fall through with the raw string
     }
   }
-  cache.set(secretId, value);
+  cache.set(secretId, { value, fetchedAt: Date.now() });
   return value;
+}
+
+/**
+ * III-7: invalidate one or all entries. Call this on upstream 401 to force a
+ * refetch on the next invocation.
+ */
+export function invalidateSecretsCache(secretId?: string): void {
+  if (secretId) cache.delete(secretId);
+  else cache.clear();
 }
 
 export async function getApiKeys(): Promise<{

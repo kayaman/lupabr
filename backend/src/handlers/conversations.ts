@@ -9,6 +9,8 @@ import {
   listMessages,
 } from '../lib/ddb';
 import { type ErrorCode, userFacingError } from '../lib/errors';
+import { Logger } from '../lib/log';
+import { isUlid } from '../lib/validate';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
@@ -29,15 +31,20 @@ function err(code: ErrorCode): APIGatewayProxyStructuredResultV2 {
 export const handler = async (
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
 ): Promise<APIGatewayProxyStructuredResultV2> => {
-  if (event.requestContext.http.method === 'OPTIONS') {
+  const requestId = event.requestContext.requestId;
+  const method = event.requestContext.http.method;
+  const log = new Logger({ requestId, route: `${method} /conversations` });
+
+  if (method === 'OPTIONS') {
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
   const sub = event.requestContext.authorizer?.jwt?.claims?.sub as string | undefined;
   if (!sub) return err('auth');
 
-  const method = event.requestContext.http.method;
   const id = event.pathParameters?.id;
+  // III-4: reject crafted ids at the boundary
+  if (id !== undefined && !isUlid(id)) return err('validation');
 
   if (method === 'GET' && !id) {
     const items = await listConversationsByUser(sub);
@@ -50,16 +57,28 @@ export const handler = async (
   if (method === 'GET' && id) {
     const conversation = await getConversation(sub, id);
     if (!conversation) return err('not_found');
-    const messages = await listMessages(id);
+    const cursor = event.queryStringParameters?.cursor ?? undefined;
+    const limitRaw = event.queryStringParameters?.limit;
+    const limit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined;
+    const page = await listMessages(id, {
+      ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    log.with({ sub }).info('conversation read', {
+      conversationId: id,
+      messageCount: page.items.length,
+      hasMore: page.cursor !== null,
+    });
     return ok(200, {
       id: conversation.conversationId,
       label: conversation.label,
       updatedAt: conversation.updatedAt,
-      messages: messages.map((m) => ({
+      messages: page.items.map((m) => ({
         role: m.role,
         content: m.content,
         createdAt: m.createdAt,
       })),
+      cursor: page.cursor,
     });
   }
 
@@ -67,6 +86,7 @@ export const handler = async (
     const conversation = await getConversation(sub, id);
     if (!conversation) return err('not_found');
     await deleteConversation(sub, id);
+    log.with({ sub }).info('conversation deleted', { conversationId: id });
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 

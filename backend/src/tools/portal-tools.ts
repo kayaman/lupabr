@@ -142,8 +142,9 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
       return await getContratos({
         codigoOrgao: String(input.codigo_orgao),
         ano: Number(input.ano),
-        valorInicialMin:
-          input.valor_inicial_min === undefined ? undefined : Number(input.valor_inicial_min),
+        ...(input.valor_inicial_min !== undefined
+          ? { valorInicialMin: Number(input.valor_inicial_min) }
+          : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     case 'get_servidores':

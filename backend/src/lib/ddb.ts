@@ -100,10 +100,18 @@ export async function deleteConversation(userSub: string, conversationId: string
       Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
     }),
   );
-  const messages = await listMessages(conversationId);
-  for (const m of messages) {
-    await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: m.PK, SK: m.SK } }));
-  }
+  // Drain pages of messages and delete each.
+  let cursor: string | null = null;
+  do {
+    const page = await listMessages(conversationId, {
+      limit: 200,
+      ...(cursor !== null ? { cursor } : {}),
+    });
+    for (const m of page.items) {
+      await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: m.PK, SK: m.SK } }));
+    }
+    cursor = page.cursor;
+  } while (cursor);
 }
 
 export async function appendMessage(args: {
@@ -123,7 +131,25 @@ export async function appendMessage(args: {
   return item;
 }
 
-export async function listMessages(conversationId: string): Promise<StoredMessage[]> {
+/**
+ * III-8: paginated message listing. Default 50 most-recent messages, oldest
+ * first within the page. `cursor` is a base64-encoded LastEvaluatedKey.
+ */
+export type ListMessagesPage = {
+  items: StoredMessage[];
+  cursor: string | null;
+};
+
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 200;
+
+export async function listMessages(
+  conversationId: string,
+  opts: { limit?: number; cursor?: string } = {},
+): Promise<ListMessagesPage> {
+  const limit = Math.min(Math.max(opts.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const exclusiveStartKey = opts.cursor ? decodeCursor(opts.cursor) : undefined;
+
   const res = await ddb.send(
     new QueryCommand({
       TableName: TABLE,
@@ -132,8 +158,25 @@ export async function listMessages(conversationId: string): Promise<StoredMessag
         ':pk': `CONV#${conversationId}`,
         ':sk': 'MSG#',
       },
-      ScanIndexForward: true,
+      ScanIndexForward: false, // newest first
+      Limit: limit,
+      ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
     }),
   );
-  return (res.Items ?? []) as StoredMessage[];
+  const items = ((res.Items ?? []) as StoredMessage[]).reverse(); // back to chronological
+  return {
+    items,
+    cursor: res.LastEvaluatedKey ? encodeCursor(res.LastEvaluatedKey) : null,
+  };
+}
+
+function encodeCursor(key: Record<string, unknown>): string {
+  return Buffer.from(JSON.stringify(key)).toString('base64url');
+}
+function decodeCursor(cursor: string): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    return undefined;
+  }
 }
