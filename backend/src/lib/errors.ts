@@ -59,13 +59,18 @@ const CATALOG: Catalog = {
   },
 };
 
-export function userFacingError(code: ErrorCode): {
+export function userFacingError(
+  code: ErrorCode,
+  extra?: { headers?: Record<string, string> },
+): {
   statusCode: number;
+  headers?: Record<string, string>;
   body: { code: ErrorCode; message: string };
 } {
   const entry = CATALOG[code];
   return {
     statusCode: entry.httpStatus,
+    ...(extra?.headers ? { headers: extra.headers } : {}),
     body: { code, message: entry.message },
   };
 }

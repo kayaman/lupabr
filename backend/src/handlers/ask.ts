@@ -12,6 +12,7 @@ import {
 } from '../lib/ddb';
 import { type ErrorCode, classifyError, userFacingError } from '../lib/errors';
 import { configurePortal } from '../lib/portal';
+import { QuotaExceededError, dailyLimitFor, incrementUserQuota } from '../lib/quota';
 import { getApiKeys } from '../lib/secrets';
 
 const corsHeaders = {
@@ -25,9 +26,16 @@ function ok(body: unknown): APIGatewayProxyStructuredResultV2 {
   return { statusCode: 200, headers: corsHeaders, body: JSON.stringify(body) };
 }
 
-function err(code: ErrorCode): APIGatewayProxyStructuredResultV2 {
-  const e = userFacingError(code);
-  return { statusCode: e.statusCode, headers: corsHeaders, body: JSON.stringify(e.body) };
+function err(
+  code: ErrorCode,
+  extra?: { headers?: Record<string, string> },
+): APIGatewayProxyStructuredResultV2 {
+  const e = userFacingError(code, extra);
+  return {
+    statusCode: e.statusCode,
+    headers: { ...corsHeaders, ...(e.headers ?? {}) },
+    body: JSON.stringify(e.body),
+  };
 }
 
 let bootstrapped = false;
@@ -57,6 +65,17 @@ export const handler = async (
   const question = (body.question ?? '').trim();
   if (!question) return err('validation');
   if (question.length > 2_000) return err('validation');
+
+  // III-1: per-user daily quota. Atomic, fails closed on over-limit.
+  try {
+    await incrementUserQuota(sub, dailyLimitFor(sub));
+  } catch (e) {
+    if (e instanceof QuotaExceededError) {
+      return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
+    }
+    console.error('quota increment failed', { sub, error: e });
+    return err('internal');
+  }
 
   await bootstrap();
   const { anthropicApiKey } = await getApiKeys();
