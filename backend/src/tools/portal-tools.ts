@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {
+  type DespesaPorFuncao,
   getContratos,
   getDespesasPorOrgao,
   getEmpenhos,
@@ -7,12 +8,25 @@ import {
   searchOrgaos,
 } from '../lib/portal';
 
+export type ComparisonAnchor = { anchor: string; text: string };
+
 export type AnswerBlock =
   | { kind: 'lead'; text: string }
   | { kind: 'body'; text: string }
-  | { kind: 'callout'; eyebrow: string; number: string; label: string }
+  | {
+      kind: 'callout';
+      eyebrow: string;
+      number: string;
+      label: string;
+      comparison?: ComparisonAnchor[];
+    }
   | {
       kind: 'bar-chart';
+      accentIdx?: number;
+      rows: { label: string; value: number; formatted: string }[];
+    }
+  | {
+      kind: 'line-chart';
       accentIdx?: number;
       rows: { label: string; value: number; formatted: string }[];
     }
@@ -24,7 +38,11 @@ export type AnswerBlock =
 
 export type Source = { date: string; name: string; url: string };
 
-export type FinalAnswer = { blocks: AnswerBlock[]; sources: Source[] };
+export type FinalAnswer = {
+  blocks: AnswerBlock[];
+  sources: Source[];
+  follow_ups?: string[];
+};
 
 export const TOOLS: Anthropic.Tool[] = [
   {
@@ -49,6 +67,25 @@ export const TOOLS: Anthropic.Tool[] = [
         ano: { type: 'integer' },
       },
       required: ['codigo_orgao', 'ano'],
+    },
+  },
+  {
+    name: 'get_despesas_por_orgao_anos',
+    description:
+      'Convenience for the time-series autopilot — fetches federal spending by function for one ministry/agency across up to 6 years in a single call. Use this when emitting a line-chart that needs N consecutive years.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: { type: 'string' },
+        anos: {
+          type: 'array',
+          items: { type: 'integer' },
+          minItems: 2,
+          maxItems: 6,
+          description: 'List of years (max 6).',
+        },
+      },
+      required: ['codigo_orgao', 'anos'],
     },
   },
   {
@@ -132,6 +169,20 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         codigoOrgao: String(input.codigo_orgao),
         ano: Number(input.ano),
       });
+    case 'get_despesas_por_orgao_anos': {
+      const codigoOrgao = String(input.codigo_orgao);
+      const anos = (Array.isArray(input.anos) ? input.anos : [])
+        .map((a) => Number(a))
+        .filter((a) => Number.isFinite(a))
+        .slice(0, 6);
+      const results = await Promise.all(
+        anos.map(async (ano) => ({
+          ano,
+          despesas: (await getDespesasPorOrgao({ codigoOrgao, ano })) as DespesaPorFuncao[],
+        })),
+      );
+      return results;
+    }
     case 'get_empenhos':
       return await getEmpenhos({
         codigoOrgao: String(input.codigo_orgao),

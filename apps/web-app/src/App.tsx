@@ -176,7 +176,11 @@ export function App() {
         turns: [
           ...convo.turns,
           { role: 'user', text: q },
-          { role: 'assistant', blocks: res.blocks },
+          {
+            role: 'assistant',
+            blocks: res.blocks,
+            ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+          },
         ],
         sources: res.sources,
         asOf: res.asOf,
@@ -252,7 +256,12 @@ export function App() {
                         <div className="who">
                           <span className="dot-amber" /> Lupa
                         </div>
-                        <Answer streaming={!!turn.streaming} asOf={convo.asOf}>
+                        <Answer
+                          streaming={!!turn.streaming}
+                          asOf={convo.asOf}
+                          {...(turn.followUps ? { followUps: turn.followUps } : {})}
+                          onFollowUp={handleSend}
+                        >
                           {turn.blocks.map((b, j) => renderBlock(b, j))}
                         </Answer>
                       </div>

@@ -21,11 +21,20 @@ export type TableHeader = {
   num?: boolean;
 };
 
+export type ComparisonAnchor = { anchor: string; text: string };
+
 export type AnswerBlock =
   | { kind: 'lead'; text: string }
   | { kind: 'body'; text: string }
-  | { kind: 'callout'; eyebrow: string; number: string; label: string }
+  | {
+      kind: 'callout';
+      eyebrow: string;
+      number: string;
+      label: string;
+      comparison?: ComparisonAnchor[];
+    }
   | { kind: 'bar-chart'; rows: BarRow[]; accentIdx?: number }
+  | { kind: 'line-chart'; rows: BarRow[]; accentIdx?: number }
   | {
       kind: 'data-table';
       headers: TableHeader[];
@@ -34,4 +43,9 @@ export type AnswerBlock =
 
 export type ChatTurn =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; blocks: AnswerBlock[]; streaming?: boolean };
+  | {
+      role: 'assistant';
+      blocks: AnswerBlock[];
+      streaming?: boolean;
+      followUps?: string[];
+    };
