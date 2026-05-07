@@ -50,10 +50,14 @@ jobs:
         run: terraform -chdir=infra/terraform validate
       - name: terraform plan
         id: plan
-        run: terraform -chdir=infra/terraform plan -no-color -input=false -out=plan.bin
+        # X-3 follow-up: wait on the state lock instead of failing fast — the
+        # deploy-backend workflow grabs a lock briefly during apply, and
+        # PR-time plan races with it on rapid pushes.
+        run: |
+          terraform -chdir=infra/terraform plan -no-color -input=false -lock-timeout=300s -out=plan.bin
         continue-on-error: true
       - name: comment plan
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.plan.outcome == 'success'
         uses: actions/github-script@v7
         env:
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
