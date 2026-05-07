@@ -56,6 +56,9 @@ data "aws_secretsmanager_secret" "portal" {
 }
 
 # ---- Cognito ----
+# IMPORTANT: aws_cognito_user_pool_domain validates that the *parent* domain
+# (lupabr.com) has at least one DNS A record. The marketing CloudFront alias
+# provides that, so auth must be created after marketing.
 module "auth" {
   source = "./modules/auth"
 
@@ -67,6 +70,8 @@ module "auth" {
   app_callback  = "https://app.${var.domain}/"
   app_logout    = "https://app.${var.domain}/"
   marketing_url = "https://${var.domain}/"
+
+  depends_on = [module.marketing]
 }
 
 # ---- DynamoDB ----
