@@ -1,0 +1,157 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import {
+  getContratos,
+  getDespesasPorOrgao,
+  getEmpenhos,
+  getServidores,
+  searchOrgaos,
+} from '../lib/portal';
+
+export type AnswerBlock =
+  | { kind: 'lead'; text: string }
+  | { kind: 'body'; text: string }
+  | { kind: 'callout'; eyebrow: string; number: string; label: string }
+  | {
+      kind: 'bar-chart';
+      accentIdx?: number;
+      rows: { label: string; value: number; formatted: string }[];
+    }
+  | {
+      kind: 'data-table';
+      headers: { label: string; num?: boolean }[];
+      rows: string[][];
+    };
+
+export type Source = { date: string; name: string; url: string };
+
+export type FinalAnswer = { blocks: AnswerBlock[]; sources: Source[] };
+
+export const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'search_orgaos',
+    description:
+      'Find ministry/agency codes in SIAFI by description. Use this first when the user mentions a ministry by name to obtain the codigoOrgao needed by other tools.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Partial name in PT-BR, e.g. "saúde" or "defesa".' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'get_despesas_por_orgao',
+    description: 'Federal spending breakdown by function for a given ministry/agency and year.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: { type: 'string' },
+        ano: { type: 'integer' },
+      },
+      required: ['codigo_orgao', 'ano'],
+    },
+  },
+  {
+    name: 'get_empenhos',
+    description: 'List expense commitments (empenhos) for a ministry in a year.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: { type: 'string' },
+        ano: { type: 'integer' },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['codigo_orgao', 'ano'],
+    },
+  },
+  {
+    name: 'get_contratos',
+    description:
+      'List contracts for a ministry in a year, optionally filtered by minimum initial value (BRL).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: { type: 'string' },
+        ano: { type: 'integer' },
+        valor_inicial_min: { type: 'number' },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['codigo_orgao', 'ano'],
+    },
+  },
+  {
+    name: 'get_servidores',
+    description: 'List active federal servers (servidores ativos) in a ministry/agency.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: { type: 'string' },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['codigo_orgao'],
+    },
+  },
+  {
+    name: 'finalize_answer',
+    description:
+      'Emit the final structured answer. Call this exactly once after you have the data you need. The blocks become the rendered answer; sources become the right-rail citations. Use PT-BR throughout.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        blocks: {
+          type: 'array',
+          description:
+            'Ordered list of rendered blocks. Use lead first (a 1-2 sentence plain-language summary), then a callout for the headline number, then body paragraphs / charts / tables as needed.',
+          items: { type: 'object' },
+        },
+        sources: {
+          type: 'array',
+          description: 'Citations referenced in the answer; minimum 1.',
+          items: {
+            type: 'object',
+            properties: {
+              date: { type: 'string', description: 'DD/MM/YYYY' },
+              name: { type: 'string' },
+              url: { type: 'string' },
+            },
+            required: ['date', 'name', 'url'],
+          },
+        },
+      },
+      required: ['blocks', 'sources'],
+    },
+  },
+];
+
+export async function dispatchTool(name: string, input: Record<string, unknown>): Promise<unknown> {
+  switch (name) {
+    case 'search_orgaos':
+      return await searchOrgaos(String(input.query));
+    case 'get_despesas_por_orgao':
+      return await getDespesasPorOrgao({
+        codigoOrgao: String(input.codigo_orgao),
+        ano: Number(input.ano),
+      });
+    case 'get_empenhos':
+      return await getEmpenhos({
+        codigoOrgao: String(input.codigo_orgao),
+        ano: Number(input.ano),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_contratos':
+      return await getContratos({
+        codigoOrgao: String(input.codigo_orgao),
+        ano: Number(input.ano),
+        valorInicialMin:
+          input.valor_inicial_min === undefined ? undefined : Number(input.valor_inicial_min),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_servidores':
+      return await getServidores({
+        codigoOrgao: String(input.codigo_orgao),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}

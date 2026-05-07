@@ -1,0 +1,31 @@
+node_modules/
+dist/
+build/
+coverage/
+.DS_Store
+.env
+.env.local
+.env.*.local
+
+# Terraform — note: .terraform.lock.hcl is intentionally committed
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+
+# TS incremental build cache
+*.tsbuildinfo
+
+# Lambda artifacts
+backend/dist/
+backend/*.zip
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+Thumbs.db

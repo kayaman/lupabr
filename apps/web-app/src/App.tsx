@@ -1,0 +1,261 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Answer, renderBlock } from './components/Answer';
+import { Composer } from './components/Composer';
+import { EmptyState } from './components/EmptyState';
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { Sources } from './components/Sources';
+import { ask, listConversations } from './lib/api';
+import { getCurrentUserOrNull, login } from './lib/auth';
+import type { AnswerBlock, ChatTurn, ConversationSummary, Source } from './types';
+
+const SAMPLE_SOURCES: Source[] = [
+  {
+    date: '12/03/2024',
+    name: 'Empenho 2024NE000142 — Diárias e passagens · UG 250000',
+    url: 'portaltransparencia.gov.br/empenhos/2024NE000142',
+  },
+  {
+    date: '04/04/2024',
+    name: 'Execução orçamentária 2024 — Função Saúde',
+    url: 'portaltransparencia.gov.br/orcamento/2024/saude',
+  },
+  {
+    date: '20/12/2024',
+    name: 'Relatório anual de gestão · Min. da Saúde',
+    url: 'portaltransparencia.gov.br/relatorios/saude-2024',
+  },
+  {
+    date: '15/01/2025',
+    name: 'SIAFI · Despesas com diárias por unidade gestora',
+    url: 'portaltransparencia.gov.br/siafi/despesas-diarias',
+  },
+];
+
+const SAMPLE_BLOCKS: AnswerBlock[] = [
+  {
+    kind: 'lead',
+    text: 'O Ministério da Saúde executou R$ 162,3 bi em despesas em 2024 — sendo R$ 487 mi em diárias e passagens, distribuídos em 21.402 empenhos.',
+  },
+  {
+    kind: 'callout',
+    eyebrow: 'Saúde · diárias 2024',
+    number: 'R$ 487 mi',
+    label: 'em 21.402 empenhos liquidados',
+  },
+  {
+    kind: 'body',
+    text: 'A maior concentração ocorreu na função "Atenção Básica", com R$ 142 mi em diárias para deslocamento de equipes do SUS. Em comparação, as despesas com passagens aéreas somaram R$ 211 mi, distribuídos em 4.118 trechos.',
+  },
+  {
+    kind: 'bar-chart',
+    accentIdx: 0,
+    rows: [
+      { label: 'Saúde', value: 162.3, formatted: 'R$ 162,3 bi' },
+      { label: 'Educação', value: 148.0, formatted: 'R$ 148,0 bi' },
+      { label: 'Defesa', value: 122.1, formatted: 'R$ 122,1 bi' },
+      { label: 'Trabalho', value: 98.4, formatted: 'R$  98,4 bi' },
+      { label: 'Cidades', value: 67.2, formatted: 'R$  67,2 bi' },
+    ],
+  },
+  {
+    kind: 'body',
+    text: 'A tabela abaixo resume os dez maiores empenhos de diárias do exercício:',
+  },
+  {
+    kind: 'data-table',
+    headers: [
+      { label: 'Empenho' },
+      { label: 'Unidade gestora' },
+      { label: 'Data' },
+      { label: 'Valor (R$)', num: true },
+    ],
+    rows: [
+      ['2024NE000142', 'Min. da Saúde · Sede', '12/03/2024', '4.218.770'],
+      ['2024NE000218', 'FNS · Brasília', '04/04/2024', '3.901.220'],
+      ['2024NE000305', 'ANVISA', '22/05/2024', '2.118.044'],
+      ['2024NE000412', 'FIOCRUZ · RJ', '11/06/2024', '1.882.401'],
+      ['2024NE000521', 'INCA', '08/07/2024', '1.402.118'],
+    ],
+  },
+];
+
+const SAMPLE_HISTORY: ConversationSummary[] = [
+  { id: 'c1', label: 'Diárias do Min. da Saúde em 2024', meta: 'agora' },
+  { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h' },
+  { id: 'c3', label: 'Servidores ativos por órgão', meta: 'ontem' },
+  { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias' },
+  { id: 'c5', label: 'Emendas parlamentares 2024', meta: '1 sem' },
+  { id: 'c6', label: 'Auxílio-saúde de servidores', meta: '2 sem' },
+];
+
+type ConversationState = {
+  id: string | null;
+  question: string | null;
+  turns: ChatTurn[];
+  sources: Source[];
+  asOf: string;
+};
+
+const EMPTY: ConversationState = {
+  id: null,
+  question: null,
+  turns: [],
+  sources: [],
+  asOf: '06/05/2026',
+};
+
+const SAMPLE: ConversationState = {
+  id: 'c1',
+  question: 'Quanto a Saúde gastou em diárias em 2024?',
+  turns: [
+    { role: 'user', text: 'Quanto a Saúde gastou em diárias em 2024?' },
+    { role: 'assistant', blocks: SAMPLE_BLOCKS },
+  ],
+  sources: SAMPLE_SOURCES,
+  asOf: '06/05/2026',
+};
+
+export function App() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [activeId, setActiveId] = useState<string | null>('c1');
+  const [convo, setConvo] = useState<ConversationState>(SAMPLE);
+  const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+  }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    void listConversations()
+      .then((items) =>
+        setHistory(items.map((i) => ({ id: i.id, label: i.label, meta: i.updatedAt }))),
+      )
+      .catch(() => {});
+  }, [authed]);
+
+  const handleSend = async (q: string) => {
+    if (authed === false) {
+      void login();
+      return;
+    }
+    setError(null);
+    setPending(true);
+    setConvo((prev) => ({
+      ...prev,
+      question: q,
+      turns: [...prev.turns, { role: 'user', text: q }],
+    }));
+
+    try {
+      const res = await ask({
+        ...(convo.id ? { conversationId: convo.id } : {}),
+        question: q,
+      });
+      setConvo({
+        id: res.conversationId,
+        question: q,
+        turns: [
+          ...convo.turns,
+          { role: 'user', text: q },
+          { role: 'assistant', blocks: res.blocks },
+        ],
+        sources: res.sources,
+        asOf: res.asOf,
+      });
+      setActiveId(res.conversationId);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Não foi possível obter a resposta. Tente novamente em instantes.',
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleNew = () => {
+    setConvo(EMPTY);
+    setActiveId(null);
+    setError(null);
+  };
+
+  const showEmpty = convo.turns.length === 0;
+
+  const conversationTitle = useMemo(() => convo.question ?? '', [convo.question]);
+
+  return (
+    <div className="app">
+      <Header />
+      <div className="app-main">
+        <Sidebar
+          active={activeId}
+          conversations={history}
+          onSelect={setActiveId}
+          onNew={handleNew}
+        />
+        <main className="convo">
+          {showEmpty ? (
+            <EmptyState onPick={handleSend} />
+          ) : (
+            <>
+              <div className="convo-head">
+                <div>
+                  <div className="title">{conversationTitle}</div>
+                </div>
+                <div className="meta">
+                  {convo.sources.length} fontes · {convo.asOf}
+                </div>
+              </div>
+              <div className="convo-body">
+                {convo.turns.map((turn, i) =>
+                  turn.role === 'user' ? (
+                    <div className="turn" key={i}>
+                      <div className="who">Você</div>
+                      <div className="bubble-user-wrap">
+                        <div className="bubble-user">{turn.text}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="turn" key={i}>
+                      <div className="who">
+                        <span className="dot-amber" /> Lupa
+                      </div>
+                      <Answer streaming={!!turn.streaming} asOf={convo.asOf}>
+                        {turn.blocks.map((b, j) => renderBlock(b, j))}
+                      </Answer>
+                    </div>
+                  ),
+                )}
+                {pending && (
+                  <div className="turn">
+                    <div className="who">
+                      <span className="dot-amber" /> Lupa
+                    </div>
+                    <div className="loading-dots">
+                      <span /> <span /> <span />
+                    </div>
+                  </div>
+                )}
+                {error && (
+                  <div className="turn">
+                    <div className="who">Erro</div>
+                    <div className="body" style={{ color: 'var(--negative-700)' }}>
+                      {error}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          <Composer onSend={handleSend} disabled={pending} />
+        </main>
+        <Sources sources={convo.sources} />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,357 @@
+/* ============================================================
+   Lupa Brasil — Design Tokens
+   Colors, type, spacing, radii, shadows
+   ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* ------------------------------------------------------------
+     COLOR — Brand
+     Brazilian flag palette, calibrated for screen + editorial use.
+     Azul (primary) · Verde (accent) · Amarelo (highlight) · Branco.
+     Deepened from raw flag values so the system reads civic-institutional,
+     not patriotic-kitsch.
+     ------------------------------------------------------------ */
+
+  /* AZUL — primary. Navy-leaning blue echoing the flag's celestial sphere. */
+  /* (Was "ink" — keep the --ink-* aliases so existing components don't break.) */
+  --azul-900: #061b36; /* near-black flag-blue, body copy */
+  --azul-800: #0a2750; /* deep blue, headings */
+  --azul-700: #103670; /* blue, primary CTA (close to flag's #002776 but slightly warmer for legibility) */
+  --azul-600: #1a4a92; /* blue, hover state */
+  --azul-500: #3266b5; /* mid blue, secondary text */
+  --azul-400: #6188c4; /* dim blue, tertiary text */
+  --azul-300: #a2b6d9; /* blue tint, dividers */
+  --azul-200: #ccd7e8; /* blue tint, subtle borders */
+  --azul-100: #e6ecf3; /* blue tint, subtle backgrounds */
+
+  /* Legacy aliases — ink-* maps onto azul-* so older CSS still resolves */
+  --ink-900: var(--azul-900);
+  --ink-800: var(--azul-800);
+  --ink-700: var(--azul-700);
+  --ink-600: var(--azul-600);
+  --ink-500: var(--azul-500);
+  --ink-400: var(--azul-400);
+  --ink-300: var(--azul-300);
+  --ink-200: var(--azul-200);
+  --ink-100: var(--azul-100);
+
+  /* VERDE — primary accent. Flag green, desaturated for screens. */
+  --verde-900: #0b3d24;
+  --verde-800: #115433;
+  --verde-700: #176b3f; /* close to flag's #009C3B, deepened for legibility on white */
+  --verde-600: #1f8a52;
+  --verde-500: #28a05f; /* primary verde */
+  --verde-400: #4fb87b;
+  --verde-300: #8ad2a4;
+  --verde-200: #c2e7ce;
+  --verde-100: #e2f3e8;
+
+  /* AMARELO — highlight. Saturated yellow, deepened just enough to stay legible on white. */
+  --amarelo-900: #5c3f00;
+  --amarelo-800: #7a5300;
+  --amarelo-700: #9a6b00;
+  --amarelo-600: #c18800;
+  --amarelo-500: #f4c400; /* primary amarelo — the "lupa light", reads yellow */
+  --amarelo-400: #f8d547;
+  --amarelo-300: #fbe17a;
+  --amarelo-200: #fdedb1;
+  --amarelo-100: #fef6da;
+
+  /* Legacy amber-* aliases — map onto amarelo-* */
+  --amber-900: var(--amarelo-900);
+  --amber-700: var(--amarelo-700);
+  --amber-600: var(--amarelo-600);
+  --amber-500: var(--amarelo-500);
+  --amber-400: var(--amarelo-400);
+  --amber-300: var(--amarelo-300);
+  --amber-200: var(--amarelo-200);
+  --amber-100: var(--amarelo-100);
+
+  /* BRANCO — backgrounds. True white now, with cool blue-tinted neutrals. */
+  --branco: #ffffff;
+  --branco-50: #f7f9fc; /* primary page background — a hint of azul */
+  --branco-100: #edf1f7; /* card backgrounds, subtle */
+  --branco-200: #dde4ee; /* deeper neutral, sections */
+  --branco-300: #c6d0de; /* neutral border */
+
+  /* Legacy paper-* aliases — map onto branco-* */
+  --paper-50: var(--branco-50);
+  --paper-100: var(--branco-100);
+  --paper-200: var(--branco-200);
+  --paper-300: var(--branco-300);
+
+  /* Pure */
+  --white: #ffffff;
+  --black: #000000;
+
+  /* ------------------------------------------------------------
+     COLOR — Semantic / data
+     Drawn from the flag palette where possible.
+     ------------------------------------------------------------ */
+  --positive-700: var(--verde-800);
+  --positive-500: var(--verde-500); /* gains, approved, on-track */
+  --positive-100: var(--verde-100);
+
+  --negative-700: #8e2a22;
+  --negative-500: #c4453a; /* alerts, anomalies, overspend (kept red — not in flag, but readable) */
+  --negative-100: #f4d9d6;
+
+  --warning-700: var(--amarelo-700);
+  --warning-500: var(--amarelo-500); /* same as amarelo-500 */
+  --warning-100: var(--amarelo-100);
+
+  --info-700: var(--azul-700);
+  --info-500: var(--azul-500); /* neutral info — mid azul */
+  --info-100: var(--azul-100);
+
+  /* ------------------------------------------------------------
+     COLOR — Semantic (FG / BG / Borders)
+     Use these by intent, not the raw palette above.
+     ------------------------------------------------------------ */
+  --bg-page: var(--branco-50);
+  --bg-surface: var(--branco);
+  --bg-surface-2: var(--branco-100);
+  --bg-inverse: var(--azul-900);
+
+  --fg-primary: var(--azul-900);
+  --fg-secondary: var(--azul-500);
+  --fg-tertiary: var(--azul-400);
+  --fg-on-azul: var(--branco);
+  --fg-on-ink: var(--branco); /* legacy */
+  --fg-accent: var(--verde-700);
+  --fg-highlight: var(--amarelo-700);
+  --fg-link: var(--azul-700);
+
+  --border-subtle: var(--azul-200);
+  --border-default: var(--azul-300);
+  --border-strong: var(--azul-700);
+
+  --focus-ring: var(--verde-500);
+
+  /* ------------------------------------------------------------
+     TYPE — Families
+     Fraunces (editorial serif) for display & marketing headlines.
+     Inter (clean grotesk) for UI & body.
+     JetBrains Mono for data, numbers, code.
+     ------------------------------------------------------------ */
+  --font-serif: "Fraunces", "Times New Roman", Georgia, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* ------------------------------------------------------------
+     TYPE — Scale
+     ------------------------------------------------------------ */
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-md: 18px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --text-2xl: 32px;
+  --text-3xl: 44px;
+  --text-4xl: 60px;
+  --text-5xl: 80px;
+  --text-6xl: 104px;
+
+  /* ------------------------------------------------------------
+     SPACING — 4px grid
+     ------------------------------------------------------------ */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+  --space-32: 128px;
+
+  /* ------------------------------------------------------------
+     RADII — sparse. Documents and tables are squared; only
+     interactive surfaces (buttons, chips, inputs) are rounded.
+     ------------------------------------------------------------ */
+  --radius-none: 0;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  /* ------------------------------------------------------------
+     SHADOWS — restrained, paper-like
+     ------------------------------------------------------------ */
+  --shadow-xs: 0 1px 0 rgba(14, 27, 44, 0.06);
+  --shadow-sm: 0 1px 2px rgba(14, 27, 44, 0.06), 0 1px 1px rgba(14, 27, 44, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(14, 27, 44, 0.08), 0 2px 4px rgba(14, 27, 44, 0.04);
+  --shadow-lg: 0 16px 32px -8px rgba(14, 27, 44, 0.12), 0 4px 8px rgba(14, 27, 44, 0.04);
+  --shadow-inset: inset 0 0 0 1px rgba(14, 27, 44, 0.08);
+
+  /* ------------------------------------------------------------
+     MOTION
+     ------------------------------------------------------------ */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+}
+
+/* ============================================================
+   SEMANTIC TYPE STYLES
+   ============================================================ */
+
+.lupa-display-1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: var(--text-6xl);
+  line-height: 0.96;
+  letter-spacing: -0.025em;
+  font-variation-settings: "opsz" 144;
+  color: var(--fg-primary);
+  text-wrap: balance;
+}
+
+.lupa-display-2 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: var(--text-5xl);
+  line-height: 1.0;
+  letter-spacing: -0.02em;
+  font-variation-settings: "opsz" 144;
+  color: var(--fg-primary);
+  text-wrap: balance;
+}
+
+.lupa-h1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: var(--text-4xl);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variation-settings: "opsz" 96;
+  color: var(--fg-primary);
+  text-wrap: balance;
+}
+
+.lupa-h2 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  font-variation-settings: "opsz" 60;
+  color: var(--fg-primary);
+  text-wrap: balance;
+}
+
+.lupa-h3 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: var(--text-xl);
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+  color: var(--fg-primary);
+}
+
+.lupa-h4 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: var(--text-md);
+  line-height: 1.3;
+  color: var(--fg-primary);
+}
+
+.lupa-eyebrow {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  line-height: 1.0;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-secondary);
+}
+
+.lupa-lead {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: var(--text-xl);
+  line-height: 1.45;
+  font-variation-settings: "opsz" 36;
+  color: var(--fg-secondary);
+  text-wrap: pretty;
+}
+
+.lupa-body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  color: var(--fg-primary);
+  text-wrap: pretty;
+}
+
+.lupa-body-sm {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--fg-primary);
+}
+
+.lupa-caption {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--fg-tertiary);
+}
+
+.lupa-mono {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  font-feature-settings: "tnum" 1, "zero" 1;
+  color: var(--fg-primary);
+}
+
+.lupa-data {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--text-md);
+  line-height: 1.2;
+  font-feature-settings: "tnum" 1, "zero" 1;
+  color: var(--fg-primary);
+}
+
+/* ============================================================
+   BASE / RESET TIE-INS
+   ============================================================ */
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.55;
+  color: var(--fg-primary);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--amarelo-200);
+  color: var(--azul-900);
+}

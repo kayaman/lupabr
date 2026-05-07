@@ -1,0 +1,27 @@
+{
+  "name": "lupabr",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lupa Brasil — converse com os dados do Portal da Transparência.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": ["apps/*", "backend"],
+  "scripts": {
+    "dev:marketing": "npm run dev -w apps/marketing",
+    "dev:web-app": "npm run dev -w apps/web-app",
+    "dev:backend": "npm run dev -w backend",
+    "build:marketing": "npm run build -w apps/marketing",
+    "build:web-app": "npm run build -w apps/web-app",
+    "build:backend": "npm run build -w backend",
+    "build": "npm run build:marketing && npm run build:web-app && npm run build:backend",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "npm run -ws --if-present test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "typescript": "5.6.3"
+  }
+}

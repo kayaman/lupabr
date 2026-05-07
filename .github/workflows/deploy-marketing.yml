@@ -1,0 +1,62 @@
+name: Deploy marketing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/marketing/**'
+      - 'design-system/**'
+      - '.github/workflows/deploy-marketing.yml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-marketing
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run -w apps/marketing build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-deploy
+          aws-region: us-east-1
+
+      - name: Get bucket and distribution
+        id: tf
+        run: |
+          BUCKET="${{ vars.MARKETING_BUCKET }}"
+          DIST="${{ vars.MARKETING_DISTRIBUTION_ID }}"
+          if [ -z "$BUCKET" ] || [ -z "$DIST" ]; then
+            echo "Set repo variables MARKETING_BUCKET and MARKETING_DISTRIBUTION_ID from terraform outputs."
+            exit 1
+          fi
+          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
+          echo "dist=$DIST" >> "$GITHUB_OUTPUT"
+
+      - name: Sync to S3
+        run: |
+          aws s3 sync apps/marketing/dist/ "s3://${{ steps.tf.outputs.bucket }}/" \
+            --delete \
+            --cache-control "public, max-age=300" \
+            --exclude "assets/*"
+          aws s3 sync apps/marketing/dist/assets/ "s3://${{ steps.tf.outputs.bucket }}/assets/" \
+            --delete \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ steps.tf.outputs.dist }}" \
+            --paths "/*"
