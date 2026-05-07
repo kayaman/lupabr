@@ -39,7 +39,8 @@ jobs:
           terraform_version: 1.9.8
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
+          # PR-time: read-only role (I-1/I-2). The bootstrap-admin role is for main only.
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-tf-plan
           aws-region: us-east-1
       - name: terraform fmt
         run: terraform -chdir=infra/terraform fmt -check -recursive

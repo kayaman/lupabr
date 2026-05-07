@@ -38,3 +38,9 @@ variable "lambda_artifacts_path" {
   description = "Path to backend dist/ relative to terraform root"
   default     = "../../backend/dist"
 }
+
+variable "alert_email" {
+  type        = string
+  description = "Email for AWS Budgets and operational alerts"
+  default     = "m@rco.sh"
+}

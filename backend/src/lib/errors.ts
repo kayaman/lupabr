@@ -1,0 +1,85 @@
+/**
+ * III-3: PT-BR user-facing error catalog.
+ *
+ * Backend handlers should return one of these structured shapes for every
+ * non-2xx response. Implementation details (stack traces, library internals,
+ * upstream errors) stay in the structured logger and never leak to the client.
+ */
+
+export type ErrorCode =
+  | 'validation'
+  | 'auth'
+  | 'forbidden'
+  | 'not_found'
+  | 'quota'
+  | 'method_not_allowed'
+  | 'model_unavailable'
+  | 'data_unavailable'
+  | 'internal';
+
+type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
+
+const CATALOG: Catalog = {
+  validation: {
+    httpStatus: 400,
+    message: 'Pergunta inválida. Verifique o que enviou e tente novamente.',
+  },
+  auth: {
+    httpStatus: 401,
+    message: 'Sessão expirada. Faça login novamente para continuar.',
+  },
+  forbidden: {
+    httpStatus: 403,
+    message: 'Você não tem permissão para acessar este recurso.',
+  },
+  not_found: {
+    httpStatus: 404,
+    message: 'Não encontrado.',
+  },
+  quota: {
+    httpStatus: 429,
+    message:
+      'Você atingiu o limite diário de perguntas. Volte amanhã ou entre em contato para acesso ampliado.',
+  },
+  method_not_allowed: {
+    httpStatus: 405,
+    message: 'Método não permitido.',
+  },
+  model_unavailable: {
+    httpStatus: 502,
+    message: 'O assistente está momentaneamente indisponível. Tente novamente em instantes.',
+  },
+  data_unavailable: {
+    httpStatus: 502,
+    message: 'O Portal da Transparência não respondeu a tempo. Tente novamente em instantes.',
+  },
+  internal: {
+    httpStatus: 500,
+    message: 'Algo deu errado do nosso lado. Já registramos o erro. Tente novamente em instantes.',
+  },
+};
+
+export function userFacingError(code: ErrorCode): {
+  statusCode: number;
+  body: { code: ErrorCode; message: string };
+} {
+  const entry = CATALOG[code];
+  return {
+    statusCode: entry.httpStatus,
+    body: { code, message: entry.message },
+  };
+}
+
+/**
+ * Map common upstream/library errors to a user-facing code.
+ * Falls back to `internal` so we never leak.
+ */
+export function classifyError(e: unknown): ErrorCode {
+  if (!(e instanceof Error)) return 'internal';
+  const m = e.message;
+  if (m.includes('rate limit') || m.includes('429')) return 'model_unavailable';
+  if (m.includes('Anthropic') && m.includes('overloaded')) return 'model_unavailable';
+  if (m.includes('Portal') || m.includes('portaldatransparencia')) return 'data_unavailable';
+  if (m.startsWith('Hit MAX_TOOL_ROUNDS')) return 'model_unavailable';
+  return 'internal';
+}
