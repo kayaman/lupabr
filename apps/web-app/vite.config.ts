@@ -14,6 +14,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // V-1: never ship sourcemaps with the public bundle. Re-enable per-build via
+    // a separate UPLOAD_SOURCEMAPS path if/when error tracking is wired.
+    sourcemap: false,
   },
 });

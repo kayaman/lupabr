@@ -143,3 +143,12 @@ module "github_oidc_role" {
   marketing_distribution_arn = module.marketing.distribution_arn
   web_app_distribution_arn   = module.web_app.distribution_arn
 }
+
+# ---- IX-1: AWS Budgets cost alerts ----
+module "cost" {
+  source = "./modules/cost"
+
+  project     = var.project
+  stage       = var.stage
+  alert_email = var.alert_email
+}

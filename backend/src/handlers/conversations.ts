@@ -8,6 +8,7 @@ import {
   listConversationsByUser,
   listMessages,
 } from '../lib/ddb';
+import { type ErrorCode, userFacingError } from '../lib/errors';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
@@ -16,8 +17,13 @@ const corsHeaders = {
   'Content-Type': 'application/json',
 };
 
-function json(statusCode: number, body: unknown): APIGatewayProxyStructuredResultV2 {
+function ok(statusCode: number, body: unknown): APIGatewayProxyStructuredResultV2 {
   return { statusCode, headers: corsHeaders, body: JSON.stringify(body) };
+}
+
+function err(code: ErrorCode): APIGatewayProxyStructuredResultV2 {
+  const e = userFacingError(code);
+  return { statusCode: e.statusCode, headers: corsHeaders, body: JSON.stringify(e.body) };
 }
 
 export const handler = async (
@@ -28,14 +34,14 @@ export const handler = async (
   }
 
   const sub = event.requestContext.authorizer?.jwt?.claims?.sub as string | undefined;
-  if (!sub) return json(401, { error: 'Unauthorized' });
+  if (!sub) return err('auth');
 
   const method = event.requestContext.http.method;
   const id = event.pathParameters?.id;
 
   if (method === 'GET' && !id) {
     const items = await listConversationsByUser(sub);
-    return json(
+    return ok(
       200,
       items.map((c) => ({ id: c.conversationId, label: c.label, updatedAt: c.updatedAt })),
     );
@@ -43,9 +49,9 @@ export const handler = async (
 
   if (method === 'GET' && id) {
     const conversation = await getConversation(sub, id);
-    if (!conversation) return json(404, { error: 'Not found' });
+    if (!conversation) return err('not_found');
     const messages = await listMessages(id);
-    return json(200, {
+    return ok(200, {
       id: conversation.conversationId,
       label: conversation.label,
       updatedAt: conversation.updatedAt,
@@ -59,10 +65,10 @@ export const handler = async (
 
   if (method === 'DELETE' && id) {
     const conversation = await getConversation(sub, id);
-    if (!conversation) return json(404, { error: 'Not found' });
+    if (!conversation) return err('not_found');
     await deleteConversation(sub, id);
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
-  return json(405, { error: 'Method not allowed' });
+  return err('method_not_allowed');
 };

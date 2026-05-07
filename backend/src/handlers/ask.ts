@@ -10,6 +10,7 @@ import {
   listMessages,
   touchConversation,
 } from '../lib/ddb';
+import { type ErrorCode, classifyError, userFacingError } from '../lib/errors';
 import { configurePortal } from '../lib/portal';
 import { getApiKeys } from '../lib/secrets';
 
@@ -23,8 +24,10 @@ const corsHeaders = {
 function ok(body: unknown): APIGatewayProxyStructuredResultV2 {
   return { statusCode: 200, headers: corsHeaders, body: JSON.stringify(body) };
 }
-function err(statusCode: number, message: string): APIGatewayProxyStructuredResultV2 {
-  return { statusCode, headers: corsHeaders, body: JSON.stringify({ error: message }) };
+
+function err(code: ErrorCode): APIGatewayProxyStructuredResultV2 {
+  const e = userFacingError(code);
+  return { statusCode: e.statusCode, headers: corsHeaders, body: JSON.stringify(e.body) };
 }
 
 let bootstrapped = false;
@@ -43,17 +46,17 @@ export const handler = async (
   }
 
   const sub = event.requestContext.authorizer?.jwt?.claims?.sub as string | undefined;
-  if (!sub) return err(401, 'Unauthorized');
+  if (!sub) return err('auth');
 
   let body: { conversationId?: string; question?: string };
   try {
     body = JSON.parse(event.body ?? '{}');
   } catch {
-    return err(400, 'Invalid JSON body');
+    return err('validation');
   }
   const question = (body.question ?? '').trim();
-  if (!question) return err(400, 'question is required');
-  if (question.length > 2_000) return err(400, 'question too long');
+  if (!question) return err('validation');
+  if (question.length > 2_000) return err('validation');
 
   await bootstrap();
   const { anthropicApiKey } = await getApiKeys();
@@ -79,8 +82,8 @@ export const handler = async (
   try {
     result = await runChat({ apiKey: anthropicApiKey, history, question });
   } catch (e) {
-    console.error('runChat failed', e);
-    return err(502, e instanceof Error ? e.message : 'upstream model failure');
+    console.error('runChat failed', { sub, conversationId: conversation.conversationId, error: e });
+    return err(classifyError(e));
   }
 
   await appendMessage({
