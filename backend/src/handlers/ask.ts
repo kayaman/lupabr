@@ -11,11 +11,24 @@ import {
   touchConversation,
 } from '../lib/ddb';
 import { type ErrorCode, classifyError, userFacingError } from '../lib/errors';
+import {
+  claimIdempotency,
+  completeIdempotency,
+  isValidIdempotencyKey,
+  releaseIdempotency,
+} from '../lib/idempotency';
 import { Logger } from '../lib/log';
 import { configurePortal } from '../lib/portal';
 import { QuotaExceededError, dailyLimitFor, incrementUserQuota } from '../lib/quota';
 import { getApiKeys } from '../lib/secrets';
 import { isUlid } from '../lib/validate';
+
+type AskResponse = {
+  conversationId: string;
+  blocks: unknown[];
+  sources: unknown[];
+  asOf: string;
+};
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
@@ -81,14 +94,38 @@ export const handler = async (
     return err('validation');
   }
 
+  // III-6: optional idempotency key. If provided, retries return the original
+  // result instead of double-charging Anthropic / double-counting the quota.
+  const idemKey = event.headers?.['idempotency-key'] ?? event.headers?.['Idempotency-Key'];
+  if (idemKey !== undefined && !isValidIdempotencyKey(idemKey)) return err('validation');
+  if (idemKey) {
+    const claim = await claimIdempotency<AskResponse>(idemKey, sub);
+    if (claim.status === 'cached') {
+      requestLog.info('idempotency hit', { hasResult: true });
+      return ok(claim.result);
+    }
+    if (claim.status === 'in_flight') {
+      return {
+        statusCode: 425, // Too Early
+        headers: { ...corsHeaders, 'Retry-After': '5' },
+        body: JSON.stringify({
+          code: 'in_flight',
+          message: 'Pedido idêntico em processamento. Tente novamente em instantes.',
+        }),
+      };
+    }
+  }
+
   // III-1: per-user daily quota. Atomic, fails closed on over-limit.
   try {
     await incrementUserQuota(sub, dailyLimitFor(sub));
   } catch (e) {
     if (e instanceof QuotaExceededError) {
+      if (idemKey) await releaseIdempotency(idemKey);
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
     }
     requestLog.error('quota increment failed', { error: e });
+    if (idemKey) await releaseIdempotency(idemKey);
     return err('internal');
   }
 
@@ -123,6 +160,7 @@ export const handler = async (
       conversationId: conversation.conversationId,
       error: e,
     });
+    if (idemKey) await releaseIdempotency(idemKey);
     return err(classifyError(e));
   }
 
@@ -135,17 +173,23 @@ export const handler = async (
 
   const asOf = new Intl.DateTimeFormat('pt-BR').format(new Date());
 
+  const responseBody: AskResponse = {
+    conversationId: conversation.conversationId,
+    blocks: result.answer.blocks,
+    sources: result.answer.sources,
+    asOf,
+  };
+
+  // III-6: cache the response for retries within the TTL window.
+  if (idemKey) await completeIdempotency(idemKey, responseBody);
+
   convoLog.info('ask complete', {
     conversationId: conversation.conversationId,
     latencyMs: Date.now() - startedAt,
     blocks: result.answer.blocks.length,
     sources: result.answer.sources.length,
+    idempotent: Boolean(idemKey),
   });
 
-  return ok({
-    conversationId: conversation.conversationId,
-    blocks: result.answer.blocks,
-    sources: result.answer.sources,
-    asOf,
-  });
+  return ok(responseBody);
 };

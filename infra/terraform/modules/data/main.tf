@@ -4,6 +4,10 @@ resource "aws_dynamodb_table" "main" {
   hash_key     = "PK"
   range_key    = "SK"
 
+  # VII-1: belt-and-braces — `terraform destroy` or a console click won't wipe
+  # this table without an explicit out-of-band flip first.
+  deletion_protection_enabled = true
+
   attribute {
     name = "PK"
     type = "S"
@@ -26,6 +30,14 @@ resource "aws_dynamodb_table" "main" {
     hash_key        = "GSI1PK"
     range_key       = "GSI1SK"
     projection_type = "ALL"
+  }
+
+  # VII-2: TTL applies only to items that include `expiresAt` (epoch seconds).
+  # Messages get 365d retention; idempotency keys get 24h. Items without the
+  # attribute (USER/CONV metadata) live forever.
+  ttl {
+    attribute_name = "expiresAt"
+    enabled        = true
   }
 
   point_in_time_recovery {

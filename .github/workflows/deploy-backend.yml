@@ -15,7 +15,9 @@ permissions:
 
 concurrency:
   group: deploy-backend
-  cancel-in-progress: false
+  # X-3: cancel any in-flight deploy when a newer one arrives. The terraform
+  # state lock plus the apply step's lock-timeout below cover the safety case.
+  cancel-in-progress: true
 
 jobs:
   deploy:
@@ -40,4 +42,6 @@ jobs:
         run: terraform -chdir=infra/terraform init -input=false
 
       - name: Terraform apply
-        run: terraform -chdir=infra/terraform apply -auto-approve -input=false
+        # X-3: wait up to 5 min for any held state lock (e.g., a developer's
+        # local apply that hasn't released yet) instead of failing immediately.
+        run: terraform -chdir=infra/terraform apply -auto-approve -input=false -lock-timeout=300s

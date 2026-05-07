@@ -69,7 +69,17 @@ async function authedFetch(path: string, init?: RequestInit): Promise<Response> 
 }
 
 export async function ask(req: AskRequest): Promise<AskResponse> {
-  const res = await authedFetch('/ask', { method: 'POST', body: JSON.stringify(req) });
+  // III-6: stable per-question idempotency key so a client retry returns the
+  // original result instead of charging twice.
+  const idempotencyKey =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const res = await authedFetch('/ask', {
+    method: 'POST',
+    body: JSON.stringify(req),
+    headers: { 'Idempotency-Key': idempotencyKey },
+  });
   return (await res.json()) as AskResponse;
 }
 
