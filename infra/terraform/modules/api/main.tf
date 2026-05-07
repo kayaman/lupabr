@@ -22,6 +22,12 @@ resource "aws_iam_role_policy_attachment" "logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+# VIII-3: X-Ray tracing requires the daemon-write managed policy.
+resource "aws_iam_role_policy_attachment" "xray" {
+  role       = aws_iam_role.lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
 data "aws_iam_policy_document" "runtime" {
   statement {
     sid = "DDB"
@@ -73,15 +79,20 @@ locals {
 }
 
 resource "aws_lambda_function" "ask" {
-  function_name    = "${var.project}-${var.stage}-ask"
-  role             = aws_iam_role.lambda.arn
-  handler          = "index.handler"
-  runtime          = "nodejs20.x"
-  filename         = data.archive_file.ask.output_path
-  source_code_hash = data.archive_file.ask.output_base64sha256
-  memory_size      = 1024
-  timeout          = 60
-  architectures    = ["arm64"]
+  function_name                  = "${var.project}-${var.stage}-ask"
+  role                           = aws_iam_role.lambda.arn
+  handler                        = "index.handler"
+  runtime                        = "nodejs20.x"
+  filename                       = data.archive_file.ask.output_path
+  source_code_hash               = data.archive_file.ask.output_base64sha256
+  memory_size                    = 1024
+  timeout                        = 60
+  architectures                  = ["arm64"]
+  reserved_concurrent_executions = 20 # VIII-1: bound cost + isolate from runaway
+
+  tracing_config { # VIII-3
+    mode = "Active"
+  }
 
   environment {
     variables = local.common_env
@@ -89,15 +100,20 @@ resource "aws_lambda_function" "ask" {
 }
 
 resource "aws_lambda_function" "conversations" {
-  function_name    = "${var.project}-${var.stage}-conversations"
-  role             = aws_iam_role.lambda.arn
-  handler          = "index.handler"
-  runtime          = "nodejs20.x"
-  filename         = data.archive_file.conversations.output_path
-  source_code_hash = data.archive_file.conversations.output_base64sha256
-  memory_size      = 512
-  timeout          = 15
-  architectures    = ["arm64"]
+  function_name                  = "${var.project}-${var.stage}-conversations"
+  role                           = aws_iam_role.lambda.arn
+  handler                        = "index.handler"
+  runtime                        = "nodejs20.x"
+  filename                       = data.archive_file.conversations.output_path
+  source_code_hash               = data.archive_file.conversations.output_base64sha256
+  memory_size                    = 512
+  timeout                        = 15
+  architectures                  = ["arm64"]
+  reserved_concurrent_executions = 10 # VIII-1
+
+  tracing_config { # VIII-3
+    mode = "Active"
+  }
 
   environment {
     variables = local.common_env

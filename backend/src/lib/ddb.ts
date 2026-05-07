@@ -21,7 +21,12 @@ export type StoredMessage = {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  expiresAt?: number;
 };
+
+// VII-2: default 365-day retention on chat messages (per LGPD planning).
+// Future per-user override via `tier` profile attribute.
+const MESSAGE_RETENTION_SECONDS = 365 * 24 * 3600;
 
 export type StoredConversation = {
   PK: string;
@@ -126,6 +131,7 @@ export async function appendMessage(args: {
     role: args.role,
     content: args.content,
     createdAt: now,
+    expiresAt: Math.floor(Date.now() / 1000) + MESSAGE_RETENTION_SECONDS,
   };
   await ddb.send(new PutCommand({ TableName: TABLE, Item: item }));
   return item;
