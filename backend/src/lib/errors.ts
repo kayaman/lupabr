@@ -15,6 +15,8 @@ export type ErrorCode =
   | 'method_not_allowed'
   | 'model_unavailable'
   | 'data_unavailable'
+  | 'phone_not_verified'
+  | 'not_in_allowlist'
   | 'internal';
 
 type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
@@ -52,6 +54,15 @@ const CATALOG: Catalog = {
   data_unavailable: {
     httpStatus: 502,
     message: 'O Portal da Transparência não respondeu a tempo. Tente novamente em instantes.',
+  },
+  phone_not_verified: {
+    httpStatus: 403,
+    message: 'Verifique seu telefone para continuar.',
+  },
+  not_in_allowlist: {
+    httpStatus: 403,
+    message:
+      'Este email ou telefone não está na lista de acesso autorizado. Entre em contato para solicitar acesso.',
   },
   internal: {
     httpStatus: 500,

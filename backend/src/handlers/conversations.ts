@@ -39,8 +39,12 @@ export const handler = async (
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
-  const sub = event.requestContext.authorizer?.jwt?.claims?.sub as string | undefined;
+  const claims = event.requestContext.authorizer?.jwt?.claims;
+  const sub = claims?.sub as string | undefined;
   if (!sub) return err('auth');
+  if (claims?.phone_number_verified !== 'true' && claims?.phone_number_verified !== true) {
+    return err('phone_not_verified');
+  }
 
   const id = event.pathParameters?.id;
   // III-4: reject crafted ids at the boundary

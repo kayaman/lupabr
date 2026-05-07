@@ -1,5 +1,12 @@
 import { Amplify } from 'aws-amplify';
-import { fetchAuthSession, getCurrentUser, signInWithRedirect, signOut } from 'aws-amplify/auth';
+import {
+  confirmUserAttribute,
+  fetchAuthSession,
+  getCurrentUser,
+  sendUserAttributeVerificationCode,
+  signInWithRedirect,
+  signOut,
+} from 'aws-amplify/auth';
 
 const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID ?? '';
 const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID ?? '';
@@ -34,6 +41,32 @@ export async function getIdToken(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Closed-beta: read `phone_number_verified` claim from the ID token.
+ * Returns null if no session.
+ */
+export async function getPhoneVerified(
+  opts: { forceRefresh?: boolean } = {},
+): Promise<boolean | null> {
+  try {
+    const session = await fetchAuthSession({ forceRefresh: opts.forceRefresh ?? false });
+    const claims = session.tokens?.idToken?.payload;
+    if (!claims) return null;
+    const v = claims.phone_number_verified;
+    return v === true || v === 'true';
+  } catch {
+    return null;
+  }
+}
+
+export async function requestPhoneVerificationCode(): Promise<void> {
+  await sendUserAttributeVerificationCode({ userAttributeKey: 'phone_number' });
+}
+
+export async function submitPhoneVerificationCode(code: string): Promise<void> {
+  await confirmUserAttribute({ userAttributeKey: 'phone_number', confirmationCode: code });
 }
 
 export async function getCurrentUserOrNull() {

@@ -641,6 +641,82 @@ textarea {
   }
 }
 
+/* Closed-beta: phone-verify gate */
+.phone-gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 32px;
+}
+.phone-gate-loading {
+  font: 400 14px / 1.4 var(--font-sans);
+  color: var(--ink-500);
+}
+.phone-gate-card {
+  background: var(--paper-100);
+  border: 1px solid var(--ink-300);
+  border-left: 4px solid var(--verde-500);
+  padding: 28px 32px;
+  max-width: 520px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-md);
+}
+.phone-gate-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+}
+.phone-gate-title {
+  font: 500 24px / 1.2 var(--font-serif);
+  color: var(--ink-900);
+  margin: 0;
+}
+.phone-gate-body {
+  font: 400 15px / 1.5 var(--font-sans);
+  color: var(--ink-800);
+  margin: 0;
+}
+.phone-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.phone-gate-label {
+  font: 600 11px / 1 var(--font-sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+.phone-gate-input {
+  font: 600 18px / 1.2 var(--font-mono);
+  letter-spacing: 0.18em;
+  padding: 10px 14px;
+  border: 1.5px solid var(--ink-300);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--ink-900);
+}
+.phone-gate-input:focus {
+  outline: none;
+  border-color: var(--ink-700);
+  box-shadow: 0 0 0 3px var(--amarelo-200);
+}
+.phone-gate-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.phone-gate-error {
+  font: 400 13px / 1.4 var(--font-sans);
+  color: var(--negative-700);
+  margin: 0;
+}
+
 /* V-2 / V-3: auth modal + callback error card */
 .modal-backdrop {
   position: fixed;

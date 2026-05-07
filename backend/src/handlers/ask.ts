@@ -72,8 +72,14 @@ export const handler = async (
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
-  const sub = event.requestContext.authorizer?.jwt?.claims?.sub as string | undefined;
+  const claims = event.requestContext.authorizer?.jwt?.claims;
+  const sub = claims?.sub as string | undefined;
   if (!sub) return err('auth');
+  // Closed-beta gate: defense-in-depth. Frontend renders PhoneVerifyGate but
+  // a stale client must not be able to reach the chat backend.
+  if (claims?.phone_number_verified !== 'true' && claims?.phone_number_verified !== true) {
+    return err('phone_not_verified');
+  }
   const requestLog = log.with({ sub });
 
   let body: { conversationId?: string; question?: string };

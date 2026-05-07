@@ -1,8 +1,9 @@
 resource "aws_cognito_user_pool" "this" {
   name = "${var.project}-${var.stage}"
 
-  username_attributes      = ["email"]
-  auto_verified_attributes = ["email"]
+  username_attributes = ["email"]
+  # Closed-beta: phone_number is also auto-verified, enabling SMS OTP.
+  auto_verified_attributes = ["email", "phone_number"]
 
   password_policy {
     minimum_length    = 10
@@ -39,10 +40,26 @@ resource "aws_cognito_user_pool" "this" {
       name     = "verified_email"
       priority = 1
     }
+    recovery_mechanism {
+      name     = "verified_phone_number"
+      priority = 2
+    }
   }
 
   email_configuration {
     email_sending_account = "COGNITO_DEFAULT"
+  }
+
+  # Closed-beta gate. Validates allowlist + E.164 phone before user creation.
+  lambda_config {
+    pre_sign_up = var.presignup_lambda_arn
+  }
+
+  # Cognito → SNS for SMS OTP. Sandbox-mode AWS account: phone numbers must
+  # be individually verified until a "production access" ticket is approved.
+  sms_configuration {
+    sns_caller_arn = aws_iam_role.cognito_sms.arn
+    external_id    = random_uuid.sms_external_id.result
   }
 }
 

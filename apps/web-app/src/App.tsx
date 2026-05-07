@@ -5,6 +5,7 @@ import { AuthExpiredModal } from './components/AuthExpiredModal';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
+import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { AuthExpiredError, QuotaExceededError, ask, listConversations } from './lib/api';
@@ -216,71 +217,73 @@ export function App() {
       )}
       {authExpired && <AuthExpiredModal onDismiss={() => setAuthExpired(false)} />}
       <Header />
-      <div className="app-main">
-        <Sidebar
-          active={activeId}
-          conversations={history}
-          onSelect={setActiveId}
-          onNew={handleNew}
-        />
-        <main className="convo">
-          {showEmpty ? (
-            <EmptyState onPick={handleSend} />
-          ) : (
-            <>
-              <div className="convo-head">
-                <div>
-                  <div className="title">{conversationTitle}</div>
+      <PhoneVerifyGate>
+        <div className="app-main">
+          <Sidebar
+            active={activeId}
+            conversations={history}
+            onSelect={setActiveId}
+            onNew={handleNew}
+          />
+          <main className="convo">
+            {showEmpty ? (
+              <EmptyState onPick={handleSend} />
+            ) : (
+              <>
+                <div className="convo-head">
+                  <div>
+                    <div className="title">{conversationTitle}</div>
+                  </div>
+                  <div className="meta">
+                    {convo.sources.length} fontes · {convo.asOf}
+                  </div>
                 </div>
-                <div className="meta">
-                  {convo.sources.length} fontes · {convo.asOf}
-                </div>
-              </div>
-              <div className="convo-body">
-                {convo.turns.map((turn, i) =>
-                  turn.role === 'user' ? (
-                    <div className="turn" key={i}>
-                      <div className="who">Você</div>
-                      <div className="bubble-user-wrap">
-                        <div className="bubble-user">{turn.text}</div>
+                <div className="convo-body">
+                  {convo.turns.map((turn, i) =>
+                    turn.role === 'user' ? (
+                      <div className="turn" key={i}>
+                        <div className="who">Você</div>
+                        <div className="bubble-user-wrap">
+                          <div className="bubble-user">{turn.text}</div>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="turn" key={i}>
+                    ) : (
+                      <div className="turn" key={i}>
+                        <div className="who">
+                          <span className="dot-amber" /> Lupa
+                        </div>
+                        <Answer streaming={!!turn.streaming} asOf={convo.asOf}>
+                          {turn.blocks.map((b, j) => renderBlock(b, j))}
+                        </Answer>
+                      </div>
+                    ),
+                  )}
+                  {pending && (
+                    <div className="turn">
                       <div className="who">
                         <span className="dot-amber" /> Lupa
                       </div>
-                      <Answer streaming={!!turn.streaming} asOf={convo.asOf}>
-                        {turn.blocks.map((b, j) => renderBlock(b, j))}
-                      </Answer>
+                      <div className="loading-dots">
+                        <span /> <span /> <span />
+                      </div>
                     </div>
-                  ),
-                )}
-                {pending && (
-                  <div className="turn">
-                    <div className="who">
-                      <span className="dot-amber" /> Lupa
+                  )}
+                  {error && (
+                    <div className="turn">
+                      <div className="who">Erro</div>
+                      <div className="body" style={{ color: 'var(--negative-700)' }}>
+                        {error}
+                      </div>
                     </div>
-                    <div className="loading-dots">
-                      <span /> <span /> <span />
-                    </div>
-                  </div>
-                )}
-                {error && (
-                  <div className="turn">
-                    <div className="who">Erro</div>
-                    <div className="body" style={{ color: 'var(--negative-700)' }}>
-                      {error}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-          <Composer onSend={handleSend} disabled={pending} />
-        </main>
-        <Sources sources={convo.sources} />
-      </div>
+                  )}
+                </div>
+              </>
+            )}
+            <Composer onSend={handleSend} disabled={pending} />
+          </main>
+          <Sources sources={convo.sources} />
+        </div>
+      </PhoneVerifyGate>
     </div>
   );
 }

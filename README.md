@@ -56,6 +56,22 @@ All deploys run from GitHub Actions on push to `main`, authenticated via OIDC (n
 
 Pull requests run `ci.yml` — `terraform plan`, Biome lint, and Vitest.
 
+## Closed-beta access
+
+Sign-up is gated by an allowlist of emails AND phone numbers. Both must be on the list before a user can register; phone is verified via SMS OTP after first sign-in.
+
+```bash
+# Add a beta tester
+node backend/scripts/allowlist.mjs add email someone@example.com
+node backend/scripts/allowlist.mjs add phone +5511999999999 "Press · Folha"
+
+# List + remove
+node backend/scripts/allowlist.mjs list email
+node backend/scripts/allowlist.mjs remove email someone@example.com
+```
+
+**SNS sandbox**: Cognito SMS starts in AWS SNS's sandbox mode — messages only deliver to phones explicitly verified via `aws sns create-sms-sandbox-phone-number`. To go general-availability, open an AWS Support case (Service: SNS → SMS → Production access). Approval typically takes 24–48h.
+
 ## Initial provisioning
 
 Before the first CI deploy can succeed, **run the bootstrap once with personal AWS credentials** to create the Terraform state bucket, the lock table, and the GitHub OIDC role. See `infra/bootstrap/README.md`.
