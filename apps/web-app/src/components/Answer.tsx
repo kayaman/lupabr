@@ -1,20 +1,87 @@
 import type { ReactNode } from 'react';
-import type { AnswerBlock, BarRow, TableHeader } from '../types';
+import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 
 export function CalloutData({
   eyebrow,
   number,
   label,
+  comparison,
 }: {
   eyebrow: string;
   number: string;
   label: string;
+  comparison?: ComparisonAnchor[];
 }) {
   return (
     <div className="callout-data">
       <div className="eyebrow">{eyebrow}</div>
       <div className="number">{number}</div>
       <div className="label">{label}</div>
+      {comparison && comparison.length > 0 && (
+        <div className="callout-comparison">
+          {comparison.map((c) => (
+            <span key={`${c.anchor}-${c.text}`} className="comparison-item">
+              {c.text}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** NF-B-1: time-series line chart, simple SVG polyline with accent point. */
+export function LineChart({ rows, accentIdx }: { rows: BarRow[]; accentIdx?: number }) {
+  if (rows.length === 0) return null;
+  const max = Math.max(...rows.map((r) => r.value));
+  const min = Math.min(...rows.map((r) => r.value));
+  const range = max - min || 1;
+  const W = 280;
+  const H = 80;
+  const padX = 8;
+  const points = rows.map((r, i) => {
+    const x = padX + (i * (W - 2 * padX)) / Math.max(rows.length - 1, 1);
+    const y = H - ((r.value - min) / range) * (H - 16) - 8;
+    return { x, y, row: r, i };
+  });
+  const path = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(' ');
+  const accent = accentIdx ?? rows.length - 1;
+  return (
+    <div className="line-chart">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Série temporal"
+      >
+        <path
+          d={path}
+          fill="none"
+          stroke="var(--ink-900)"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {points.map((p) => (
+          <circle
+            key={`pt-${p.i}`}
+            cx={p.x}
+            cy={p.y}
+            r={p.i === accent ? 4 : 2.5}
+            fill={p.i === accent ? 'var(--amarelo-500)' : 'var(--ink-900)'}
+          />
+        ))}
+      </svg>
+      <div className="line-chart-axis">
+        {rows.map((r, i) => (
+          <span key={r.label} className={`tick ${i === accent ? 'tick-accent' : ''}`}>
+            <span className="tick-label">{r.label}</span>
+            <span className="tick-value">{r.formatted}</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -118,10 +185,14 @@ export function Answer({
   children,
   streaming,
   asOf = '06/05/2026',
+  followUps,
+  onFollowUp,
 }: {
   children: ReactNode;
   streaming?: boolean;
   asOf?: string;
+  followUps?: string[];
+  onFollowUp?: (q: string) => void;
 }) {
   return (
     <div className="answer">
@@ -129,6 +200,15 @@ export function Answer({
       {streaming && <span className="cursor" />}
       <div className="disclaimer">{DISCLAIMER(asOf)}</div>
       <AnswerToolbar />
+      {followUps && followUps.length > 0 && onFollowUp && (
+        <div className="follow-ups" aria-label="Sugestões de continuação">
+          {followUps.map((q) => (
+            <button key={q} type="button" className="suggest-chip" onClick={() => onFollowUp(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -149,11 +229,25 @@ export function renderBlock(block: AnswerBlock, i: number) {
       );
     case 'callout':
       return (
-        <CalloutData key={i} eyebrow={block.eyebrow} number={block.number} label={block.label} />
+        <CalloutData
+          key={i}
+          eyebrow={block.eyebrow}
+          number={block.number}
+          label={block.label}
+          {...(block.comparison ? { comparison: block.comparison } : {})}
+        />
       );
     case 'bar-chart':
       return (
         <BarChart
+          key={i}
+          rows={block.rows}
+          {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
+        />
+      );
+    case 'line-chart':
+      return (
+        <LineChart
           key={i}
           rows={block.rows}
           {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}

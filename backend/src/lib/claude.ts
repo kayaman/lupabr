@@ -39,6 +39,12 @@ const TableHeaderSchema = z.object({
   num: z.boolean().optional(),
 });
 
+// NF-A-1: comparison anchors below a callout headline.
+const ComparisonAnchorSchema = z.object({
+  anchor: z.string(),
+  text: z.string(),
+});
+
 const AnswerBlockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('lead'), text: z.string() }),
   z.object({ kind: z.literal('body'), text: z.string() }),
@@ -47,9 +53,17 @@ const AnswerBlockSchema = z.discriminatedUnion('kind', [
     eyebrow: z.string(),
     number: z.string(),
     label: z.string(),
+    // NF-A-1
+    comparison: z.array(ComparisonAnchorSchema).max(4).optional(),
   }),
   z.object({
     kind: z.literal('bar-chart'),
+    accentIdx: z.number().optional(),
+    rows: z.array(BarRowSchema),
+  }),
+  // NF-B-1: dedicated time-series block.
+  z.object({
+    kind: z.literal('line-chart'),
     accentIdx: z.number().optional(),
     rows: z.array(BarRowSchema),
   }),
@@ -63,6 +77,8 @@ const AnswerBlockSchema = z.discriminatedUnion('kind', [
 const FinalAnswerSchema = z.object({
   blocks: z.array(AnswerBlockSchema),
   sources: z.array(SourceSchema),
+  // NF-C-1: 3 follow-up suggestion chips.
+  follow_ups: z.array(z.string().max(80)).max(3).optional(),
 });
 
 const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
@@ -80,28 +96,51 @@ REGRAS DE RESPOSTA
 - Quando o usuário mencionar um ministério ou órgão pelo nome, comece com search_orgaos para obter o código SIAFI antes de qualquer outra consulta.
 - Para perguntas comparativas (ex.: "quais ministérios mais gastaram com X"), busque dados de múltiplos órgãos e use um bar-chart no resultado.
 - Para perguntas sobre listas detalhadas (empenhos, contratos), use um data-table com no máximo 10 linhas; mencione "primeiros N de Y" no texto.
-- Para a resposta principal: comece com um bloco \`lead\` (1–2 frases de resumo), depois um \`callout\` com o número-chave, depois \`body\` / \`bar-chart\` / \`data-table\` na ordem que faça sentido.
+- Para a resposta principal: comece com um bloco \`lead\` (1–2 frases de resumo), depois um \`callout\` com o número-chave, depois \`body\` / \`bar-chart\` / \`line-chart\` / \`data-table\` na ordem que faça sentido.
 - NÃO opine. Não use adjetivos como "absurdo", "escândalo", "esbanjamento". Os dados falam.
 - NÃO especule. Se faltarem dados, diga claramente o que não foi possível obter.
+
+ÂNCORAS DE COMPARAÇÃO (callout.comparison) — NF-A-1
+- Para todo bloco \`callout\`, inclua de 2 a 3 entradas em \`comparison\` que tornem o número compreensível para um cidadão comum.
+- Exemplos de \`anchor\`: "por habitante", "% do orçamento federal", "vs ano anterior", "salários mínimos".
+- População BR ≈ 211 milhões. Orçamento federal anual ≈ R$ 5,5 trilhões (2024). Salário mínimo 2024 ≈ R$ 1.412.
+- Texto curto, vírgula decimal, PT-BR. Ex.: { anchor: "por habitante", text: "≈ R$ 2,30 por habitante BR" }.
+
+SÉRIE TEMPORAL (line-chart) — autopilot NF-B-1
+- Quando a pergunta mencionar um ano, sempre busque os 4 anos anteriores também e renderize um bloco \`line-chart\` com a série dos 5 anos logo após o callout.
+- Use a tool \`get_despesas_por_orgao_anos\` quando aplicável para fazer as 5 chamadas em paralelo.
+- Use a mesma estrutura de rows do bar-chart: [{ label: "2020", value: 142.0, formatted: "R$ 142 bi" }, ...].
+- Se já houver um bar-chart comparativo (ministérios), o line-chart é adicional, não substitui.
+
+PERGUNTAS DE SEGUIMENTO (follow_ups) — NF-C-1
+- Termine sempre com 3 perguntas-sugestão em \`follow_ups\` que sejam continuações naturais.
+- PT-BR, casual, no máximo 80 caracteres cada. Exemplos: "e em 2023?", "como compara com Educação?", "quem foi o maior beneficiado?".
 
 QUANDO NÃO HÁ DADOS
 - Se nenhuma ferramenta retornar resultado relevante, chame finalize_answer com um bloco \`body\` honesto explicando que não foi possível obter os dados, e sources vazio (array vazio é aceito apenas neste caso).
 
 FORMATO DOS BLOCKS
-{ kind: "lead",       text: string }
-{ kind: "body",       text: string }
-{ kind: "callout",    eyebrow: string, number: string, label: string }
-{ kind: "bar-chart",  accentIdx?: number, rows: [{ label, value, formatted }] }
-{ kind: "data-table", headers: [{ label, num?: boolean }], rows: string[][] }
+{ kind: "lead",        text: string }
+{ kind: "body",        text: string }
+{ kind: "callout",     eyebrow: string, number: string, label: string, comparison?: [{ anchor, text }] }
+{ kind: "bar-chart",   accentIdx?: number, rows: [{ label, value, formatted }] }
+{ kind: "line-chart",  accentIdx?: number, rows: [{ label, value, formatted }] }
+{ kind: "data-table",  headers: [{ label, num?: boolean }], rows: string[][] }
 
-SEMPRE termine chamando finalize_answer com a resposta completa.`;
+SEMPRE termine chamando finalize_answer com blocks, sources e follow_ups.`;
+
+export type RunChatResult = {
+  answer: FinalAnswer;
+  followUps: string[];
+  assistantTextForLog: string;
+};
 
 export async function runChat(args: {
   apiKey: string;
   history: Anthropic.MessageParam[];
   question: string;
   logger?: Logger;
-}): Promise<{ answer: FinalAnswer; assistantTextForLog: string }> {
+}): Promise<RunChatResult> {
   const client = new Anthropic({ apiKey: args.apiKey });
   const log = args.logger;
 
@@ -144,8 +183,14 @@ export async function runChat(args: {
         .filter((b): b is Anthropic.TextBlock => b.type === 'text')
         .map((b) => b.text)
         .join('\n');
-      log?.info('chat finalized', { round, tokensUsed, blocks: parsed.data.blocks.length });
-      return { answer: parsed.data as FinalAnswer, assistantTextForLog };
+      const followUps = parsed.data.follow_ups ?? [];
+      log?.info('chat finalized', {
+        round,
+        tokensUsed,
+        blocks: parsed.data.blocks.length,
+        followUps: followUps.length,
+      });
+      return { answer: parsed.data as FinalAnswer, followUps, assistantTextForLog };
     }
 
     if (res.stop_reason !== 'tool_use' || toolUses.length === 0) {
@@ -163,7 +208,11 @@ export async function runChat(args: {
         round,
         lastTools: toolUses.map((t) => t.name),
       });
-      return { answer: BUDGET_EXCEEDED_ANSWER, assistantTextForLog: '[budget-aborted]' };
+      return {
+        answer: BUDGET_EXCEEDED_ANSWER,
+        followUps: [],
+        assistantTextForLog: '[budget-aborted]',
+      };
     }
 
     messages.push({ role: 'assistant', content: res.content });

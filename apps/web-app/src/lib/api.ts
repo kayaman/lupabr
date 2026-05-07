@@ -39,6 +39,7 @@ export type AskResponse = {
   blocks: AnswerBlock[];
   sources: Source[];
   asOf: string;
+  followUps?: string[];
 };
 
 export type ConversationListItem = {
