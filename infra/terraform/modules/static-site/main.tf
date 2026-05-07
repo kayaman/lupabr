@@ -88,18 +88,17 @@ resource "aws_cloudfront_distribution" "this" {
     cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
   }
 
-  custom_error_response {
-    error_code            = 404
-    response_code         = var.spa_fallback ? 200 : 404
-    response_page_path    = var.spa_fallback ? "/index.html" : null
-    error_caching_min_ttl = 0
-  }
-
-  custom_error_response {
-    error_code            = 403
-    response_code         = var.spa_fallback ? 200 : 404
-    response_page_path    = var.spa_fallback ? "/index.html" : "/index.html"
-    error_caching_min_ttl = 0
+  # SPA fallback: any 403/404 from S3 is rewritten to 200 /index.html so that
+  # client-side routing can take over. Marketing has no SPA fallback — let
+  # CloudFront return the native 403/404.
+  dynamic "custom_error_response" {
+    for_each = var.spa_fallback ? [403, 404] : []
+    content {
+      error_code            = custom_error_response.value
+      response_code         = 200
+      response_page_path    = "/index.html"
+      error_caching_min_ttl = 0
+    }
   }
 
   viewer_certificate {

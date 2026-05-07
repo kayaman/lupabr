@@ -22,6 +22,7 @@ override.tf.json
 # Lambda artifacts
 backend/dist/
 backend/*.zip
+infra/terraform/modules/api/.builds/
 
 # Editor
 .vscode/

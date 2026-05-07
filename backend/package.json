@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node ./scripts/build.mjs",
     "dev": "vitest watch",
-    "test": "vitest run",
+    "test": "vitest run --passWithNoTests",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
