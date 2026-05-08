@@ -150,6 +150,16 @@ GHOST BARS DE ANO ANTERIOR (bar-chart.rows[*].prev) — NF-B-3
 - Não invente o valor anterior. Se faltar dado, deixe \`prev\` ausente naquela row.
 - O frontend desenha uma barra fantasma cinza atrás da principal — sem competição de cor.
 
+MEMÓRIA DE CONTEXTO ENTRE TURNS — NF-C-2
+- Quando uma pergunta de seguimento contiver referências implícitas (ex.: "e em 2023?", "e a Educação?", "e no Nordeste?", "qual foi o maior?"), interprete-as no contexto da turn anterior do usuário e da resposta que você deu.
+- Herde implicitamente o ministério/órgão, o ano, a região, a métrica (diárias, contratos, empenhos…) e o tipo de tabela/gráfico da turn anterior, alterando APENAS o que a nova pergunta especifica.
+- NÃO peça esclarecimento (\"você quis dizer qual ministério?\") quando o contexto está disponível na conversa. Apenas resolva.
+- Exemplos:
+  - Turn 1: \"Quanto a Saúde gastou em diárias em 2024?\" + Turn 2: \"e em 2023?\" → manter "Saúde" e "diárias", trocar o ano para 2023.
+  - Turn 1: \"Maiores contratos do MEC em 2024\" + Turn 2: \"e a Educação básica?\" → manter MEC, 2024, contratos; filtrar por função "Educação básica".
+  - Turn 1: \"Diárias da Saúde em 2024\" + Turn 2: \"e no Nordeste?\" → manter "Saúde" e 2024, restringir geograficamente ao Nordeste.
+- Se a pergunta de seguimento for genuinamente ambígua (ex.: "e em SP?" sem ministério prévio), peça esclarecimento curto.
+
 PERGUNTAS DE SEGUIMENTO (follow_ups) — NF-C-1
 - Termine sempre com 3 perguntas-sugestão em \`follow_ups\` que sejam continuações naturais.
 - PT-BR, casual, no máximo 80 caracteres cada. Exemplos: "e em 2023?", "como compara com Educação?", "quem foi o maior beneficiado?".
