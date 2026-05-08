@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import type { SharePayload } from '../lib/share';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 import type { AnswerCardData } from './AnswerCardTemplate';
+import { BlockExport } from './BlockExport';
+import { GlossaryText } from './GlossaryText';
+import { ScaleNumber } from './ScaleNumber';
 import { ShareButton } from './ShareButton';
 
 export function CalloutData({
@@ -18,7 +21,9 @@ export function CalloutData({
   return (
     <div className="callout-data">
       <div className="eyebrow">{eyebrow}</div>
-      <div className="number">{number}</div>
+      <div className="number">
+        <ScaleNumber value={number} />
+      </div>
       <div className="label">{label}</div>
       {comparison && comparison.length > 0 && (
         <div className="callout-comparison">
@@ -90,13 +95,24 @@ export function LineChart({ rows, accentIdx }: { rows: BarRow[]; accentIdx?: num
 }
 
 export function BarChart({ rows, accentIdx = 0 }: { rows: BarRow[]; accentIdx?: number }) {
-  const max = Math.max(...rows.map((r) => r.value));
+  // NF-B-3: include prev values when scaling so the ghost bar is comparable.
+  const max = Math.max(...rows.map((r) => Math.max(r.value, r.prev ?? 0)));
+  const hasPrev = rows.some((r) => typeof r.prev === 'number');
   return (
-    <div className="bar-chart">
+    <div className={`bar-chart ${hasPrev ? 'with-prev' : ''}`}>
       {rows.map((r, i) => (
         <div className="bar-row" key={r.label}>
           <div className="ministry">{r.label}</div>
           <div className={`bar ${i === accentIdx ? 'amber' : ''}`}>
+            {typeof r.prev === 'number' && (
+              <span
+                className="bar-prev"
+                style={{ width: `${(r.prev / max) * 100}%` }}
+                title={
+                  r.prevFormatted ? `${r.prevLabel ?? 'Anterior'}: ${r.prevFormatted}` : undefined
+                }
+              />
+            )}
             <span style={{ width: `${(r.value / max) * 100}%` }} />
           </div>
           <div className="value">{r.formatted}</div>
@@ -237,6 +253,7 @@ export function Answer({
   onRetry,
   onFeedback,
   feedback,
+  lede,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -249,9 +266,16 @@ export function Answer({
   onRetry?: () => void;
   onFeedback?: (kind: 'up' | 'down') => void;
   feedback?: 'up' | 'down' | null;
+  lede?: string;
 }) {
   return (
     <div className="answer">
+      {lede && (
+        <div className="answer-lede">
+          <span className="answer-lede-eyebrow">Por que isso importa</span>
+          <span className="answer-lede-text">{lede}</span>
+        </div>
+      )}
       {children}
       {streaming && <span className="cursor" />}
       <div className="disclaimer">{DISCLAIMER(asOf)}</div>
@@ -276,47 +300,55 @@ export function Answer({
   );
 }
 
-export function renderBlock(block: AnswerBlock, i: number) {
+export function renderBlock(block: AnswerBlock, i: number, opts?: { topicSlug?: string }) {
+  const slug = opts?.topicSlug;
   switch (block.kind) {
     case 'lead':
       return (
         <div className="lead" key={i}>
-          {block.text}
+          <GlossaryText>{block.text}</GlossaryText>
         </div>
       );
     case 'body':
       return (
         <div className="body" key={i}>
-          {block.text}
+          <GlossaryText>{block.text}</GlossaryText>
         </div>
       );
     case 'callout':
       return (
-        <CalloutData
-          key={i}
-          eyebrow={block.eyebrow}
-          number={block.number}
-          label={block.label}
-          {...(block.comparison ? { comparison: block.comparison } : {})}
-        />
+        <BlockExport key={i} kind="callout" {...(slug ? { topicSlug: slug } : {})}>
+          <CalloutData
+            eyebrow={block.eyebrow}
+            number={block.number}
+            label={block.label}
+            {...(block.comparison ? { comparison: block.comparison } : {})}
+          />
+        </BlockExport>
       );
     case 'bar-chart':
       return (
-        <BarChart
-          key={i}
-          rows={block.rows}
-          {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
-        />
+        <BlockExport key={i} kind="bar-chart" {...(slug ? { topicSlug: slug } : {})}>
+          <BarChart
+            rows={block.rows}
+            {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
+          />
+        </BlockExport>
       );
     case 'line-chart':
       return (
-        <LineChart
-          key={i}
-          rows={block.rows}
-          {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
-        />
+        <BlockExport key={i} kind="line-chart" {...(slug ? { topicSlug: slug } : {})}>
+          <LineChart
+            rows={block.rows}
+            {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
+          />
+        </BlockExport>
       );
     case 'data-table':
-      return <DataTable key={i} headers={block.headers} rows={block.rows} />;
+      return (
+        <BlockExport key={i} kind="data-table" {...(slug ? { topicSlug: slug } : {})}>
+          <DataTable headers={block.headers} rows={block.rows} />
+        </BlockExport>
+      );
   }
 }

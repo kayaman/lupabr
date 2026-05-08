@@ -537,6 +537,174 @@ textarea {
   color: var(--ink-900);
 }
 
+/* NF-A-3: 1-sentence "por que isso importa" framer above the answer.
+   Brand-spec eyebrow (verde-700 tracked) + serif sentence in slightly
+   muted ink-700 so it sits beneath the lead's authority. */
+.answer-lede {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--verde-500);
+  background: var(--verde-100);
+  margin-bottom: 4px;
+}
+.answer-lede-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+}
+.answer-lede-text {
+  font: 400 15px / 1.4 var(--font-serif);
+  color: var(--ink-800);
+}
+
+/* NF-B-3: ghost bar baseline (previous-year overlay). Layer the prev fill
+   behind the colored fill using paper-300 + dashed right edge. */
+.bar-row .bar > span.bar-prev {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--paper-300);
+  border-right: 1px dashed var(--ink-300);
+  z-index: 0;
+}
+.bar-row .bar > span:not(.bar-prev) {
+  position: relative;
+  z-index: 1;
+}
+
+/* NF-F-2: per-block PNG export — hover-revealed button at the top-right
+   corner of each callout / chart / table. The wrap is position: relative
+   so the absolute button anchors to the block bounds. */
+.block-export-wrap {
+  position: relative;
+}
+/* During capture, hide the button so it doesn't end up in the screenshot. */
+.block-export-wrap.capturing .block-export-btn {
+  display: none;
+}
+.block-export-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid var(--ink-200);
+  background: var(--paper-50);
+  color: var(--ink-500);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  z-index: 2;
+  transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast)
+    var(--ease-out);
+}
+.block-export-wrap:hover .block-export-btn,
+.block-export-btn:focus-visible {
+  opacity: 1;
+}
+.block-export-btn:hover {
+  color: var(--amarelo-700);
+  border-color: var(--amarelo-500);
+}
+.block-export-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* When the wrapped block has a dark surface (callout-data), invert the
+   button colors so it stays legible. */
+.block-export-wrap:has(.callout-data) .block-export-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--paper-50);
+}
+.block-export-wrap:has(.callout-data) .block-export-btn:hover {
+  color: var(--amarelo-300);
+  border-color: var(--amarelo-300);
+}
+
+/* NF-D-3: callout number → hover/tap popover with citizen-grade scale.
+   The trigger looks identical to the surrounding number; a small dotted
+   bottom border hints at interactivity without bullying the headline. */
+.scale-number-wrap {
+  position: relative;
+  display: inline-block;
+}
+.scale-number-trigger {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: help;
+  border-bottom: 1px dotted rgba(255, 255, 255, 0.25);
+}
+.scale-number-trigger:hover,
+.scale-number-trigger:focus-visible {
+  color: var(--amarelo-300);
+  border-bottom-color: var(--amarelo-300);
+  outline: none;
+}
+.scale-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 12px);
+  min-width: 280px;
+  max-width: 360px;
+  background: var(--paper-50);
+  color: var(--ink-900);
+  border: 1px solid var(--ink-200);
+  border-left: 4px solid var(--amarelo-500);
+  box-shadow: var(--shadow-md);
+  padding: 12px 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: scale-popover-in 120ms ease-out;
+}
+@keyframes scale-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.scale-popover-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+  margin-bottom: 2px;
+}
+.scale-popover-item {
+  font: 500 13px / 1.4 var(--font-sans);
+  color: var(--ink-800);
+  font-feature-settings: "tnum" 1;
+}
+
+/* NF wave 4: glossary tooltip — dotted underline on jargon terms; native
+   <abbr title> handles the popover (keyboard + touch via long-press). */
+.gloss {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--ink-300);
+  cursor: help;
+}
+.gloss:hover,
+.gloss:focus {
+  text-decoration-color: var(--amarelo-700);
+  color: var(--amarelo-700);
+}
+
 /* NF-F-3: share toast */
 .toast {
   position: fixed;

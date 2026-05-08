@@ -13,6 +13,7 @@ import {
   QuotaExceededError,
   ask,
   listConversations,
+  postFeedback,
   setConversationStarred,
 } from './lib/api';
 import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
@@ -225,6 +226,7 @@ export function App() {
             role: 'assistant',
             blocks: res.blocks,
             ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+            ...(res.lede ? { lede: res.lede } : {}),
           },
         ],
         sources: res.sources,
@@ -299,19 +301,49 @@ export function App() {
   };
 
   const handleFeedback = (turnIndex: number, kind: 'up' | 'down') => {
+    // Optimistic toggle; the backend record is overwritten on every vote.
+    let nextKind: 'up' | 'down' | null = kind;
     setFeedbackByTurn((prev) => {
       const next = { ...prev };
-      if (next[turnIndex] === kind) delete next[turnIndex];
-      else next[turnIndex] = kind;
+      if (next[turnIndex] === kind) {
+        delete next[turnIndex];
+        nextKind = null;
+      } else {
+        next[turnIndex] = kind;
+      }
       return next;
     });
-    // Persist to backend deferred — wave 3 polish only ships local feedback
-    // affordance; the API endpoint lands with NF-F-2.
+    if (!convo.id) return; // demo data / unsaved conversation
+    void postFeedback({
+      conversationId: convo.id,
+      turnIndex,
+      kind: nextKind,
+    }).catch((e) => {
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      // Non-auth errors are silent: the local toggle still reflects intent
+      // and the next click will retry the persist.
+    });
   };
 
   const showEmpty = convo.turns.length === 0;
 
   const conversationTitle = useMemo(() => convo.question ?? '', [convo.question]);
+
+  // NF-F-2: short kebab-case slug derived from the question, used as part
+  // of per-block PNG export filenames. Falls back to a generic name when
+  // there's no question (demo/empty state).
+  const topicSlug = useMemo(() => {
+    const q = convo.question ?? '';
+    // \p{M} matches combining marks left over from NFD-decomposing accented
+    // letters (e.g. "ç" → "c" + cedilla). Stripped after lowercase.
+    return q
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+  }, [convo.question]);
 
   return (
     <div className="app">
@@ -365,6 +397,7 @@ export function App() {
                           streaming={!!turn.streaming}
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
+                          {...(turn.lede ? { lede: turn.lede } : {})}
                           onFollowUp={handleSend}
                           onCopy={() => handleCopyTurn(turn.blocks)}
                           onRetry={handleRetry}
@@ -397,7 +430,9 @@ export function App() {
                             };
                           })()}
                         >
-                          {turn.blocks.map((b, j) => renderBlock(b, j))}
+                          {turn.blocks.map((b, j) =>
+                            renderBlock(b, j, topicSlug ? { topicSlug } : undefined),
+                          )}
                         </Answer>
                       </div>
                     ),

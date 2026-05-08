@@ -40,6 +40,8 @@ export type AskResponse = {
   sources: Source[];
   asOf: string;
   followUps?: string[];
+  // NF-A-3
+  lede?: string;
 };
 
 export type ConversationListItem = {
@@ -99,6 +101,21 @@ export async function setConversationStarred(id: string, starred: boolean): Prom
   await authedFetch(`/conversations/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ starred }),
+  });
+}
+
+/**
+ * NF-F-2: persist thumbs feedback for a specific assistant turn.
+ * `kind: null` removes the previous vote (toggle-off).
+ */
+export async function postFeedback(args: {
+  conversationId: string;
+  turnIndex: number;
+  kind: 'up' | 'down' | null;
+}): Promise<void> {
+  await authedFetch(`/conversations/${encodeURIComponent(args.conversationId)}/feedback`, {
+    method: 'POST',
+    body: JSON.stringify({ turnIndex: args.turnIndex, kind: args.kind }),
   });
 }
 

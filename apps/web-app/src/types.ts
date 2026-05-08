@@ -25,6 +25,10 @@ export type BarRow = {
   label: string;
   value: number;
   formatted: string;
+  // NF-B-3: optional previous-year baseline for ghost bars.
+  prev?: number;
+  prevFormatted?: string;
+  prevLabel?: string;
 };
 
 export type TableHeader = {
@@ -59,4 +63,6 @@ export type ChatTurn =
       blocks: AnswerBlock[];
       streaming?: boolean;
       followUps?: string[];
+      // NF-A-3: optional 1-sentence "por que isso importa" framer.
+      lede?: string;
     };

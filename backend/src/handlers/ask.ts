@@ -29,6 +29,7 @@ type AskResponse = {
   sources: unknown[];
   asOf: string;
   followUps?: string[];
+  lede?: string;
 };
 
 const corsHeaders = {
@@ -186,6 +187,7 @@ export const handler = async (
     sources: result.answer.sources,
     asOf,
     followUps: result.followUps,
+    ...(result.answer.lede ? { lede: result.answer.lede } : {}),
   };
 
   // III-6: cache the response for retries within the TTL window.

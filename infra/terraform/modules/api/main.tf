@@ -348,6 +348,15 @@ resource "aws_apigatewayv2_route" "conversations_patch" {
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
 }
 
+# NF-F-2: POST /conversations/:id/feedback { turnIndex, kind } — thumbs persistence.
+resource "aws_apigatewayv2_route" "conversations_feedback" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "POST /conversations/{id}/feedback"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
