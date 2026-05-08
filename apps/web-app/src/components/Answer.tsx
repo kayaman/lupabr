@@ -3,6 +3,7 @@ import type { SharePayload } from '../lib/share';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 import type { AnswerCardData } from './AnswerCardTemplate';
 import { GlossaryText } from './GlossaryText';
+import { ScaleNumber } from './ScaleNumber';
 import { ShareButton } from './ShareButton';
 
 export function CalloutData({
@@ -19,7 +20,9 @@ export function CalloutData({
   return (
     <div className="callout-data">
       <div className="eyebrow">{eyebrow}</div>
-      <div className="number">{number}</div>
+      <div className="number">
+        <ScaleNumber value={number} />
+      </div>
       <div className="label">{label}</div>
       {comparison && comparison.length > 0 && (
         <div className="callout-comparison">
