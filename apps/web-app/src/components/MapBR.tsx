@@ -82,7 +82,12 @@ export function MapBR({
 
   return (
     <div className="map-br">
-      <svg className="map-br-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Mapa por estado">
+      <svg
+        className="map-br-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label="Mapa esquemático por estado"
+      >
         {tiles.ufs.map((t) => {
           const px = PAD + t.x * (CELL + GAP);
           const py = PAD + t.y * (CELL + GAP);
@@ -150,6 +155,9 @@ export function MapBR({
           );
         })}
       </svg>
+      <div className="map-br-caption">
+        Mapa esquemático — proporções não cartográficas. Cada bloco representa um estado.
+      </div>
     </div>
   );
 }

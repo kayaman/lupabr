@@ -213,8 +213,12 @@ export function AnswerToolbar({
           onClick={onSimplify}
           disabled={simplifyBusy}
           aria-pressed={!!simplified}
-          aria-label={simplified ? 'Voltar à versão original' : 'Simplificar resposta'}
-          title={simplified ? 'Versão original' : 'Explicar para um adolescente'}
+          aria-label={
+            simplified ? 'Voltar à versão original' : 'Simplificar resposta (usa 1 pergunta do dia)'
+          }
+          title={
+            simplified ? 'Versão original' : 'Explicar para um adolescente · usa 1 pergunta do dia'
+          }
         >
           <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 12h18" />
