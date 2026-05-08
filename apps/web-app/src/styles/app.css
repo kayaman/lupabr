@@ -537,6 +537,58 @@ textarea {
   color: var(--ink-900);
 }
 
+/* NF-F-2: per-block PNG export — hover-revealed button at the top-right
+   corner of each callout / chart / table. The wrap is position: relative
+   so the absolute button anchors to the block bounds. */
+.block-export-wrap {
+  position: relative;
+}
+/* During capture, hide the button so it doesn't end up in the screenshot. */
+.block-export-wrap.capturing .block-export-btn {
+  display: none;
+}
+.block-export-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid var(--ink-200);
+  background: var(--paper-50);
+  color: var(--ink-500);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  z-index: 2;
+  transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast)
+    var(--ease-out);
+}
+.block-export-wrap:hover .block-export-btn,
+.block-export-btn:focus-visible {
+  opacity: 1;
+}
+.block-export-btn:hover {
+  color: var(--amarelo-700);
+  border-color: var(--amarelo-500);
+}
+.block-export-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* When the wrapped block has a dark surface (callout-data), invert the
+   button colors so it stays legible. */
+.block-export-wrap:has(.callout-data) .block-export-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--paper-50);
+}
+.block-export-wrap:has(.callout-data) .block-export-btn:hover {
+  color: var(--amarelo-300);
+  border-color: var(--amarelo-300);
+}
+
 /* NF-D-3: callout number → hover/tap popover with citizen-grade scale.
    The trigger looks identical to the surrounding number; a small dotted
    bottom border hints at interactivity without bullying the headline. */

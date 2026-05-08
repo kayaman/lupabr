@@ -320,6 +320,22 @@ export function App() {
 
   const conversationTitle = useMemo(() => convo.question ?? '', [convo.question]);
 
+  // NF-F-2: short kebab-case slug derived from the question, used as part
+  // of per-block PNG export filenames. Falls back to a generic name when
+  // there's no question (demo/empty state).
+  const topicSlug = useMemo(() => {
+    const q = convo.question ?? '';
+    // \p{M} matches combining marks left over from NFD-decomposing accented
+    // letters (e.g. "ç" → "c" + cedilla). Stripped after lowercase.
+    return q
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+  }, [convo.question]);
+
   return (
     <div className="app">
       {callbackError && (
@@ -404,7 +420,9 @@ export function App() {
                             };
                           })()}
                         >
-                          {turn.blocks.map((b, j) => renderBlock(b, j))}
+                          {turn.blocks.map((b, j) =>
+                            renderBlock(b, j, topicSlug ? { topicSlug } : undefined),
+                          )}
                         </Answer>
                       </div>
                     ),
