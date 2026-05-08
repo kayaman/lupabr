@@ -247,6 +247,60 @@ export function App() {
     setError(null);
   };
 
+  // NF wave 3: render an assistant turn's blocks back to plain text for
+  // clipboard. Charts/tables become a short summary line so the paste is
+  // legible in any chat app.
+  const blocksToPlain = (blocks: AnswerBlock[]): string =>
+    blocks
+      .map((b) => {
+        switch (b.kind) {
+          case 'lead':
+          case 'body':
+            return b.text;
+          case 'callout':
+            return `${b.eyebrow}\n${b.number} — ${b.label}`;
+          case 'bar-chart':
+          case 'line-chart':
+            return b.rows.map((r) => `• ${r.label}: ${r.formatted}`).join('\n');
+          case 'data-table':
+            return b.rows.map((r) => r.join(' · ')).join('\n');
+          default:
+            return '';
+        }
+      })
+      .filter(Boolean)
+      .join('\n\n');
+
+  const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [feedbackByTurn, setFeedbackByTurn] = useState<Record<number, 'up' | 'down'>>({});
+
+  const handleCopyTurn = async (blocks: AnswerBlock[]) => {
+    const text = blocksToPlain(blocks);
+    try {
+      await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.com`);
+      setCopyToast('Resposta copiada.');
+    } catch {
+      setCopyToast('Não foi possível copiar.');
+    }
+    window.setTimeout(() => setCopyToast(null), 2000);
+  };
+
+  const handleRetry = () => {
+    if (!convo.question) return;
+    void handleSend(convo.question);
+  };
+
+  const handleFeedback = (turnIndex: number, kind: 'up' | 'down') => {
+    setFeedbackByTurn((prev) => {
+      const next = { ...prev };
+      if (next[turnIndex] === kind) delete next[turnIndex];
+      else next[turnIndex] = kind;
+      return next;
+    });
+    // Persist to backend deferred — wave 3 polish only ships local feedback
+    // affordance; the API endpoint lands with NF-F-2.
+  };
+
   const showEmpty = convo.turns.length === 0;
 
   const conversationTitle = useMemo(() => convo.question ?? '', [convo.question]);
@@ -257,6 +311,11 @@ export function App() {
         <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
       )}
       {authExpired && <AuthExpiredModal onDismiss={() => setAuthExpired(false)} />}
+      {copyToast && (
+        <output aria-live="polite" className="toast app-toast">
+          {copyToast}
+        </output>
+      )}
       <Header />
       <PhoneVerifyGate>
         <div className="app-main">
@@ -299,6 +358,10 @@ export function App() {
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
                           onFollowUp={handleSend}
+                          onCopy={() => handleCopyTurn(turn.blocks)}
+                          onRetry={handleRetry}
+                          onFeedback={(k) => handleFeedback(i, k)}
+                          {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
                           sharePayload={(() => {
                             const lead = turn.blocks.find((b) => b.kind === 'lead');
                             const callout = turn.blocks.find((b) => b.kind === 'callout');

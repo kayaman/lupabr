@@ -142,20 +142,40 @@ export function DataTable({
 export function AnswerToolbar({
   sharePayload,
   cardData,
+  onCopy,
+  onRetry,
+  onFeedback,
+  feedback,
 }: {
   sharePayload?: SharePayload;
   cardData?: AnswerCardData;
+  onCopy?: () => void;
+  onRetry?: () => void;
+  onFeedback?: (kind: 'up' | 'down') => void;
+  feedback?: 'up' | 'down' | null;
 }) {
   return (
     <div className="answer-toolbar">
-      <button className="tool-btn" type="button">
+      <button
+        className="tool-btn"
+        type="button"
+        onClick={onCopy}
+        disabled={!onCopy}
+        aria-label="Copiar resposta"
+      >
         <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="9" y="9" width="13" height="13" rx="2" />
           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
         </svg>
         Copiar
       </button>
-      <button className="tool-btn" type="button">
+      <button
+        className="tool-btn"
+        type="button"
+        onClick={onRetry}
+        disabled={!onRetry}
+        aria-label="Refazer pergunta"
+      >
         <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
           <polyline points="1 4 1 10 7 10" />
           <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
@@ -164,13 +184,37 @@ export function AnswerToolbar({
       </button>
       {sharePayload && <ShareButton payload={sharePayload} {...(cardData ? { cardData } : {})} />}
       <div style={{ flex: 1 }} />
-      <button className="tool-btn" type="button" aria-label="Útil">
-        <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+      <button
+        className={`tool-btn ${feedback === 'up' ? 'on' : ''}`}
+        type="button"
+        aria-label="Útil"
+        aria-pressed={feedback === 'up'}
+        onClick={() => onFeedback?.('up')}
+        disabled={!onFeedback}
+      >
+        <svg
+          className="lu lu-sm"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill={feedback === 'up' ? 'currentColor' : 'none'}
+        >
           <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
         </svg>
       </button>
-      <button className="tool-btn" type="button" aria-label="Não útil">
-        <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+      <button
+        className={`tool-btn ${feedback === 'down' ? 'on' : ''}`}
+        type="button"
+        aria-label="Não útil"
+        aria-pressed={feedback === 'down'}
+        onClick={() => onFeedback?.('down')}
+        disabled={!onFeedback}
+      >
+        <svg
+          className="lu lu-sm"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill={feedback === 'down' ? 'currentColor' : 'none'}
+        >
           <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zM17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3" />
         </svg>
       </button>
@@ -189,6 +233,10 @@ export function Answer({
   onFollowUp,
   sharePayload,
   cardData,
+  onCopy,
+  onRetry,
+  onFeedback,
+  feedback,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -197,6 +245,10 @@ export function Answer({
   onFollowUp?: (q: string) => void;
   sharePayload?: SharePayload;
   cardData?: AnswerCardData;
+  onCopy?: () => void;
+  onRetry?: () => void;
+  onFeedback?: (kind: 'up' | 'down') => void;
+  feedback?: 'up' | 'down' | null;
 }) {
   return (
     <div className="answer">
@@ -206,6 +258,10 @@ export function Answer({
       <AnswerToolbar
         {...(sharePayload ? { sharePayload } : {})}
         {...(cardData ? { cardData } : {})}
+        {...(onCopy ? { onCopy } : {})}
+        {...(onRetry ? { onRetry } : {})}
+        {...(onFeedback ? { onFeedback } : {})}
+        {...(feedback ? { feedback } : {})}
       />
       {followUps && followUps.length > 0 && onFollowUp && (
         <div className="follow-ups" aria-label="Sugestões de continuação">
