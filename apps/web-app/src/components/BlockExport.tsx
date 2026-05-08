@@ -10,7 +10,7 @@ import { captureAnswerImage, shareOrDownloadImage } from '../lib/answer-image';
  * exactly what the user sees (paper background, brand fonts, current data).
  */
 type Props = {
-  kind: 'callout' | 'bar-chart' | 'line-chart' | 'data-table';
+  kind: 'callout' | 'bar-chart' | 'line-chart' | 'data-table' | 'map-br';
   topicSlug?: string;
   children: ReactNode;
 };
@@ -20,6 +20,7 @@ const KIND_LABEL: Record<Props['kind'], string> = {
   'bar-chart': 'comparativo',
   'line-chart': 'serie-temporal',
   'data-table': 'tabela',
+  'map-br': 'mapa',
 };
 
 export function BlockExport({ kind, topicSlug, children }: Props) {

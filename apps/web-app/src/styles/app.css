@@ -410,6 +410,43 @@ textarea {
   color: var(--ink-500);
 }
 
+/* NF-B-2: tile-map choropleth of Brazilian states. */
+.map-br {
+  display: flex;
+  justify-content: center;
+}
+.map-br-svg {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+}
+.map-br-cell.interactive {
+  cursor: pointer;
+}
+.map-br-cell.interactive:hover rect {
+  filter: brightness(1.05);
+}
+.map-br-cell.interactive:focus-visible rect {
+  stroke: var(--amarelo-500);
+  stroke-width: 3;
+}
+.map-br-skeleton {
+  width: 100%;
+  max-width: 480px;
+  height: 220px;
+  margin: 0 auto;
+  background: var(--paper-100);
+  border-radius: 4px;
+}
+.map-br-fallback {
+  text-align: center;
+  font: 500 13px / 1.4 var(--font-sans);
+  color: var(--ink-500);
+  padding: 24px;
+  background: var(--paper-100);
+  border-radius: 4px;
+}
+
 /* NF-B-1: line-chart for time-series */
 .line-chart {
   display: flex;
