@@ -8,7 +8,13 @@ import { Header } from './components/Header';
 import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
-import { AuthExpiredError, QuotaExceededError, ask, listConversations } from './lib/api';
+import {
+  AuthExpiredError,
+  QuotaExceededError,
+  ask,
+  listConversations,
+  setConversationStarred,
+} from './lib/api';
 import { getCurrentUserOrNull, login } from './lib/auth';
 import {
   type CognitoCallbackError,
@@ -92,7 +98,7 @@ const SAMPLE_BLOCKS: AnswerBlock[] = [
 ];
 
 const SAMPLE_HISTORY: ConversationSummary[] = [
-  { id: 'c1', label: 'Diárias do Min. da Saúde em 2024', meta: 'agora' },
+  { id: 'c1', label: 'Diárias do Min. da Saúde em 2024', meta: 'agora', starred: true },
   { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h' },
   { id: 'c3', label: 'Servidores ativos por órgão', meta: 'ontem' },
   { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias' },
@@ -148,10 +154,40 @@ export function App() {
     if (!authed) return;
     void listConversations()
       .then((items) =>
-        setHistory(items.map((i) => ({ id: i.id, label: i.label, meta: i.updatedAt }))),
+        setHistory(
+          items.map((i) => ({
+            id: i.id,
+            label: i.label,
+            meta: i.updatedAt,
+            ...(i.starred ? { starred: true } : {}),
+          })),
+        ),
       )
       .catch(() => {});
   }, [authed]);
+
+  // NF-G-1: optimistic star toggle. Updates UI immediately; on API failure,
+  // reverts and surfaces the error inline so we don't lie about persistence.
+  const applyStar = (id: string, value: boolean) =>
+    setHistory((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const { starred: _omit, ...rest } = c;
+        return value ? { ...rest, starred: true } : rest;
+      }),
+    );
+
+  const handleStar = (id: string, starred: boolean) => {
+    applyStar(id, starred);
+    void setConversationStarred(id, starred).catch((e) => {
+      applyStar(id, !starred);
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      else
+        setError(
+          e instanceof Error ? e.message : 'Não foi possível atualizar o estado do estrelado.',
+        );
+    });
+  };
 
   const handleSend = async (q: string) => {
     if (authed === false) {
@@ -229,6 +265,7 @@ export function App() {
             conversations={history}
             onSelect={setActiveId}
             onNew={handleNew}
+            onStar={handleStar}
           />
           <main className="convo">
             {showEmpty ? (

@@ -200,6 +200,52 @@ textarea {
   color: var(--ink-400);
 }
 
+/* NF-G-1: row wraps the conversation button + star toggle. The star reveals
+   on hover for non-starred items so it doesn't compete with the meta. */
+.side-item-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-radius: 6px;
+}
+.side-item-row .side-item {
+  flex: 1;
+  padding-right: 36px; /* leave space for the star */
+}
+.side-star {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-300);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast)
+    var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.side-item-row:hover .side-star,
+.side-star.on,
+.side-star:focus-visible {
+  opacity: 1;
+}
+.side-star.on {
+  color: var(--amarelo-500);
+}
+.side-star:hover {
+  background: var(--ink-100);
+  color: var(--amarelo-700);
+}
+.side-star.on:hover {
+  color: var(--amarelo-700);
+}
+
 .convo {
   display: flex;
   flex-direction: column;
