@@ -537,6 +537,22 @@ textarea {
   color: var(--ink-900);
 }
 
+/* NF wave 4: glossary tooltip — dotted underline on jargon terms; native
+   <abbr title> handles the popover (keyboard + touch via long-press). */
+.gloss {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--ink-300);
+  cursor: help;
+}
+.gloss:hover,
+.gloss:focus {
+  text-decoration-color: var(--amarelo-700);
+  color: var(--amarelo-700);
+}
+
 /* NF-F-3: share toast */
 .toast {
   position: fixed;
