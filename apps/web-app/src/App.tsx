@@ -15,7 +15,7 @@ import {
   listConversations,
   setConversationStarred,
 } from './lib/api';
-import { getCurrentUserOrNull, login } from './lib/auth';
+import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
 import {
   type CognitoCallbackError,
   clearCallbackError,
@@ -147,8 +147,16 @@ export function App() {
 
   useEffect(() => {
     void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
-    if (callbackError) clearCallbackError();
-  }, [callbackError]);
+    clearCallbackError();
+
+    return onAuthEvent((event) => {
+      if (event === 'signInWithRedirect' || event === 'signedIn') {
+        void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+      } else if (event === 'signInWithRedirect_failure' || event === 'signedOut') {
+        setAuthed(false);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (!authed) return;

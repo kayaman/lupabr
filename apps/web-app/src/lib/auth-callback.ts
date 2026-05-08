@@ -37,13 +37,24 @@ export function readCallbackError(
 }
 
 /**
- * Strip the `error*` params from the URL without reloading.
+ * Strip OAuth callback artifacts from the URL without reloading.
+ * Covers both the success path (`code` + `state`) and the error path
+ * (`error` + `error_description` + `error_uri`). Idempotent — safe to call on
+ * any navigation, including when no OAuth params are present.
  */
 export function clearCallbackError(): void {
   const url = new URL(window.location.href);
+  const had =
+    url.searchParams.has('code') ||
+    url.searchParams.has('state') ||
+    url.searchParams.has('error') ||
+    url.searchParams.has('error_description') ||
+    url.searchParams.has('error_uri');
+  if (!had) return;
+  url.searchParams.delete('code');
+  url.searchParams.delete('state');
   url.searchParams.delete('error');
   url.searchParams.delete('error_description');
   url.searchParams.delete('error_uri');
-  url.searchParams.delete('state');
   window.history.replaceState({}, '', url.toString());
 }
