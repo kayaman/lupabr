@@ -40,6 +40,8 @@ export type AskResponse = {
   sources: Source[];
   asOf: string;
   followUps?: string[];
+  // NF-A-3
+  lede?: string;
 };
 
 export type ConversationListItem = {

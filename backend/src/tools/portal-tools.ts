@@ -10,6 +10,16 @@ import {
 
 export type ComparisonAnchor = { anchor: string; text: string };
 
+// NF-B-3: optional ghost-bar baseline.
+export type BarRow = {
+  label: string;
+  value: number;
+  formatted: string;
+  prev?: number;
+  prevFormatted?: string;
+  prevLabel?: string;
+};
+
 export type AnswerBlock =
   | { kind: 'lead'; text: string }
   | { kind: 'body'; text: string }
@@ -23,12 +33,12 @@ export type AnswerBlock =
   | {
       kind: 'bar-chart';
       accentIdx?: number;
-      rows: { label: string; value: number; formatted: string }[];
+      rows: BarRow[];
     }
   | {
       kind: 'line-chart';
       accentIdx?: number;
-      rows: { label: string; value: number; formatted: string }[];
+      rows: BarRow[];
     }
   | {
       kind: 'data-table';
@@ -54,6 +64,8 @@ export type FinalAnswer = {
   blocks: AnswerBlock[];
   sources: Source[];
   follow_ups?: string[];
+  // NF-A-3: 1-sentence "por que isso importa" framing (≤140 chars).
+  lede?: string;
 };
 
 export const TOOLS: Anthropic.Tool[] = [
@@ -189,6 +201,16 @@ export const TOOLS: Anthropic.Tool[] = [
             },
             required: ['date', 'name', 'url'],
           },
+        },
+        lede: {
+          type: 'string',
+          description:
+            'NF-A-3: 1 frase factual em PT-BR (≤140 chars) enquadrando por que o número importa para um cidadão comum. Sem opinião, sem adjetivos. Omita quando não houver enquadramento neutro.',
+        },
+        follow_ups: {
+          type: 'array',
+          description: 'NF-C-1: até 3 perguntas-sugestão de continuação, cada uma ≤80 chars.',
+          items: { type: 'string' },
         },
       },
       required: ['blocks', 'sources'],

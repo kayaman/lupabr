@@ -95,13 +95,24 @@ export function LineChart({ rows, accentIdx }: { rows: BarRow[]; accentIdx?: num
 }
 
 export function BarChart({ rows, accentIdx = 0 }: { rows: BarRow[]; accentIdx?: number }) {
-  const max = Math.max(...rows.map((r) => r.value));
+  // NF-B-3: include prev values when scaling so the ghost bar is comparable.
+  const max = Math.max(...rows.map((r) => Math.max(r.value, r.prev ?? 0)));
+  const hasPrev = rows.some((r) => typeof r.prev === 'number');
   return (
-    <div className="bar-chart">
+    <div className={`bar-chart ${hasPrev ? 'with-prev' : ''}`}>
       {rows.map((r, i) => (
         <div className="bar-row" key={r.label}>
           <div className="ministry">{r.label}</div>
           <div className={`bar ${i === accentIdx ? 'amber' : ''}`}>
+            {typeof r.prev === 'number' && (
+              <span
+                className="bar-prev"
+                style={{ width: `${(r.prev / max) * 100}%` }}
+                title={
+                  r.prevFormatted ? `${r.prevLabel ?? 'Anterior'}: ${r.prevFormatted}` : undefined
+                }
+              />
+            )}
             <span style={{ width: `${(r.value / max) * 100}%` }} />
           </div>
           <div className="value">{r.formatted}</div>
@@ -242,6 +253,7 @@ export function Answer({
   onRetry,
   onFeedback,
   feedback,
+  lede,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -254,9 +266,16 @@ export function Answer({
   onRetry?: () => void;
   onFeedback?: (kind: 'up' | 'down') => void;
   feedback?: 'up' | 'down' | null;
+  lede?: string;
 }) {
   return (
     <div className="answer">
+      {lede && (
+        <div className="answer-lede">
+          <span className="answer-lede-eyebrow">Por que isso importa</span>
+          <span className="answer-lede-text">{lede}</span>
+        </div>
+      )}
       {children}
       {streaming && <span className="cursor" />}
       <div className="disclaimer">{DISCLAIMER(asOf)}</div>

@@ -537,6 +537,43 @@ textarea {
   color: var(--ink-900);
 }
 
+/* NF-A-3: 1-sentence "por que isso importa" framer above the answer.
+   Brand-spec eyebrow (verde-700 tracked) + serif sentence in slightly
+   muted ink-700 so it sits beneath the lead's authority. */
+.answer-lede {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--verde-500);
+  background: var(--verde-100);
+  margin-bottom: 4px;
+}
+.answer-lede-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+}
+.answer-lede-text {
+  font: 400 15px / 1.4 var(--font-serif);
+  color: var(--ink-800);
+}
+
+/* NF-B-3: ghost bar baseline (previous-year overlay). Layer the prev fill
+   behind the colored fill using paper-300 + dashed right edge. */
+.bar-row .bar > span.bar-prev {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--paper-300);
+  border-right: 1px dashed var(--ink-300);
+  z-index: 0;
+}
+.bar-row .bar > span:not(.bar-prev) {
+  position: relative;
+  z-index: 1;
+}
+
 /* NF-F-2: per-block PNG export — hover-revealed button at the top-right
    corner of each callout / chart / table. The wrap is position: relative
    so the absolute button anchors to the block bounds. */

@@ -36,10 +36,16 @@ const SourceSchema = z.object({
   notas: z.string().max(320).optional(),
 });
 
+// NF-B-3: optional previous-year baseline rendered as a ghost bar behind
+// the main one. `prevFormatted` lets Claude pre-format the comparison
+// label without a second client-side formatter.
 const BarRowSchema = z.object({
   label: z.string(),
   value: z.number(),
   formatted: z.string(),
+  prev: z.number().optional(),
+  prevFormatted: z.string().optional(),
+  prevLabel: z.string().max(20).optional(),
 });
 
 const TableHeaderSchema = z.object({
@@ -87,6 +93,8 @@ const FinalAnswerSchema = z.object({
   sources: z.array(SourceSchema),
   // NF-C-1: 3 follow-up suggestion chips.
   follow_ups: z.array(z.string().max(80)).max(3).optional(),
+  // NF-A-3: 1-sentence "por que isso importa" framing (≤140 chars).
+  lede: z.string().max(160).optional(),
 });
 
 const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
@@ -119,6 +127,20 @@ SÉRIE TEMPORAL (line-chart) — autopilot NF-B-1
 - Use a tool \`get_despesas_por_orgao_anos\` quando aplicável para fazer as 5 chamadas em paralelo.
 - Use a mesma estrutura de rows do bar-chart: [{ label: "2020", value: 142.0, formatted: "R$ 142 bi" }, ...].
 - Se já houver um bar-chart comparativo (ministérios), o line-chart é adicional, não substitui.
+
+LEDE "POR QUE ISSO IMPORTA" — NF-A-3
+- Sempre popule o campo top-level \`lede\` com UMA frase factual em PT-BR (≤140 caracteres) que enquadre por que o número importa para um cidadão comum.
+- Tom: jornalístico de hard-news. Sem adjetivos, sem opinião, sem sensacionalismo.
+- Exemplos:
+  - "Cada brasileiro pagou cerca de R$ 2,30 em diárias da Saúde em 2024."
+  - "É o maior valor anual da série iniciada em 2020."
+  - "Equivale a 16 prefeituras de pequeno porte."
+- Se realmente não houver enquadramento neutro disponível, omita o campo.
+
+GHOST BARS DE ANO ANTERIOR (bar-chart.rows[*].prev) — NF-B-3
+- Quando emitir um \`bar-chart\` cujos itens são valores anuais, popule \`prev\` (e opcionalmente \`prevFormatted\` + \`prevLabel\`) com o valor do ano anterior em cada row, quando disponível via tools.
+- Não invente o valor anterior. Se faltar dado, deixe \`prev\` ausente naquela row.
+- O frontend desenha uma barra fantasma cinza atrás da principal — sem competição de cor.
 
 PERGUNTAS DE SEGUIMENTO (follow_ups) — NF-C-1
 - Termine sempre com 3 perguntas-sugestão em \`follow_ups\` que sejam continuações naturais.
