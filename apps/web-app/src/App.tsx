@@ -218,6 +218,7 @@ export function App() {
             role: 'assistant',
             blocks: res.blocks,
             ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+            ...(res.lede ? { lede: res.lede } : {}),
           },
         ],
         sources: res.sources,
@@ -388,6 +389,7 @@ export function App() {
                           streaming={!!turn.streaming}
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
+                          {...(turn.lede ? { lede: turn.lede } : {})}
                           onFollowUp={handleSend}
                           onCopy={() => handleCopyTurn(turn.blocks)}
                           onRetry={handleRetry}
