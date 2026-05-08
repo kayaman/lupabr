@@ -657,6 +657,19 @@ textarea {
   background: var(--ink-100);
   color: var(--ink-900);
 }
+.tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* NF wave 3: pressed state for the thumbs / feedback toggles. */
+.tool-btn.on {
+  color: var(--amarelo-700);
+  background: var(--amarelo-100);
+}
+.tool-btn.on:hover {
+  color: var(--amarelo-700);
+  background: var(--amarelo-200);
+}
 
 .disclaimer {
   font: 400 12px / 1.4 var(--font-sans);
@@ -798,6 +811,14 @@ textarea {
 }
 .source-button:focus-visible {
   box-shadow: 0 0 0 2px var(--amarelo-500);
+}
+/* NF-E-2: source freshness badge — neutral by default, amber when stale (>30 dias). */
+.source .age {
+  font: 500 10px / 1 var(--font-mono);
+  color: var(--ink-400);
+}
+.source .age.stale {
+  color: var(--amarelo-700);
 }
 .source-kind-pill {
   font: 600 9px / 1 var(--font-mono);
