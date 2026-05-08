@@ -41,6 +41,10 @@ export type AnswerBlock =
       rows: BarRow[];
     }
   | {
+      kind: 'map-br';
+      rows: { uf: string; value: number; formatted: string }[];
+    }
+  | {
       kind: 'data-table';
       headers: { label: string; num?: boolean }[];
       rows: string[][];

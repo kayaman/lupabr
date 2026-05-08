@@ -64,6 +64,10 @@ export type AnswerBlock =
   | { kind: 'bar-chart'; rows: BarRow[]; accentIdx?: number }
   | { kind: 'line-chart'; rows: BarRow[]; accentIdx?: number }
   | {
+      kind: 'map-br';
+      rows: { uf: string; value: number; formatted: string }[];
+    }
+  | {
       kind: 'data-table';
       headers: TableHeader[];
       rows: ReadonlyArray<readonly string[]>;

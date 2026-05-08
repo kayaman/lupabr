@@ -93,6 +93,22 @@ const AnswerBlockSchema = z.discriminatedUnion('kind', [
     accentIdx: z.number().optional(),
     rows: z.array(BarRowSchema),
   }),
+  // NF-B-2: state-level choropleth block. `rows[*].uf` is the 2-letter
+  // ISO 3166-2:BR code (uppercase). Up to 27 entries; missing states
+  // render as paper-200 cells.
+  z.object({
+    kind: z.literal('map-br'),
+    rows: z.array(
+      z.object({
+        uf: z
+          .string()
+          .length(2)
+          .regex(/^[A-Z]{2}$/),
+        value: z.number(),
+        formatted: z.string(),
+      }),
+    ),
+  }),
   z.object({
     kind: z.literal('data-table'),
     headers: z.array(TableHeaderSchema),
@@ -141,6 +157,12 @@ LENTE PER CAPITA POR ESTADO — NF-A-2
 - Para regiões: Norte ≈ 17,3 mi · Nordeste ≈ 54,7 mi · Centro-Oeste ≈ 16,3 mi · Sudeste ≈ 84,8 mi · Sul ≈ 29,9 mi.
 - Texto da âncora: { anchor: "por habitante de SP", text: "≈ R$ 11 por habitante de SP" } (varie a UF/região conforme o escopo).
 - Quando um estado é o foco principal, a âncora per-capita estadual SUBSTITUI a per-capita nacional; não duplique.
+
+MAPA POR ESTADO (map-br) — NF-B-2
+- Quando a resposta tiver dados quantitativos para múltiplos estados brasileiros (≥ 3 UFs), prefira um bloco \`map-br\` ao bar-chart.
+- Cada row: { uf: "SP" (2 letras maiúsculas), value: number, formatted: "R$ 12,3 mi" }. Códigos ISO 3166-2:BR.
+- Não invente UFs. Inclua apenas estados para os quais o tool retornou dados.
+- O usuário pode tocar um estado para abrir uma pergunta de seguimento ("e em São Paulo?"), então: prefira map-br quando a comparação geográfica for o ponto da resposta.
 
 SÉRIE TEMPORAL (line-chart) — autopilot NF-B-1
 - Quando a pergunta mencionar um ano, sempre busque os 4 anos anteriores também e renderize um bloco \`line-chart\` com a série dos 5 anos logo após o callout.
@@ -199,6 +221,7 @@ FORMATO DOS BLOCKS
 { kind: "callout",     eyebrow: string, number: string, label: string, comparison?: [{ anchor, text }] }
 { kind: "bar-chart",   accentIdx?: number, rows: [{ label, value, formatted }] }
 { kind: "line-chart",  accentIdx?: number, rows: [{ label, value, formatted }] }
+{ kind: "map-br",      rows: [{ uf: "SP", value, formatted }] }
 { kind: "data-table",  headers: [{ label, num?: boolean }], rows: string[][] }
 
 SEMPRE termine chamando finalize_answer com blocks, sources e follow_ups.`;

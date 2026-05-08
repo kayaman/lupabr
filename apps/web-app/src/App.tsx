@@ -514,7 +514,12 @@ export function App() {
                           {(simplifiedActive[i] && simplifiedByTurn[i]
                             ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
                             : turn.blocks
-                          ).map((b, j) => renderBlock(b, j, topicSlug ? { topicSlug } : undefined))}
+                          ).map((b, j) =>
+                            renderBlock(b, j, {
+                              ...(topicSlug ? { topicSlug } : {}),
+                              onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
+                            }),
+                          )}
                         </Answer>
                       </div>
                     ),

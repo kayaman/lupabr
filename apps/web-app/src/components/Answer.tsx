@@ -4,6 +4,7 @@ import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../type
 import type { AnswerCardData } from './AnswerCardTemplate';
 import { BlockExport } from './BlockExport';
 import { GlossaryText } from './GlossaryText';
+import { MapBR } from './MapBR';
 import { ScaleNumber } from './ScaleNumber';
 import { ShareButton } from './ShareButton';
 
@@ -333,7 +334,11 @@ export function Answer({
   );
 }
 
-export function renderBlock(block: AnswerBlock, i: number, opts?: { topicSlug?: string }) {
+export function renderBlock(
+  block: AnswerBlock,
+  i: number,
+  opts?: { topicSlug?: string; onUfPick?: (uf: string, name: string) => void },
+) {
   const slug = opts?.topicSlug;
   switch (block.kind) {
     case 'lead':
@@ -375,6 +380,12 @@ export function renderBlock(block: AnswerBlock, i: number, opts?: { topicSlug?: 
             rows={block.rows}
             {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
           />
+        </BlockExport>
+      );
+    case 'map-br':
+      return (
+        <BlockExport key={i} kind="map-br" {...(slug ? { topicSlug: slug } : {})}>
+          <MapBR rows={block.rows} {...(opts?.onUfPick ? { onPick: opts.onUfPick } : {})} />
         </BlockExport>
       );
     case 'data-table':
