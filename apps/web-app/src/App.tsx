@@ -14,6 +14,7 @@ import {
   ask,
   listConversations,
   postFeedback,
+  setConversationCollection,
   setConversationStarred,
   simplifyAnswer,
 } from './lib/api';
@@ -101,9 +102,9 @@ const SAMPLE_BLOCKS: AnswerBlock[] = [
 
 const SAMPLE_HISTORY: ConversationSummary[] = [
   { id: 'c1', label: 'Diárias do Min. da Saúde em 2024', meta: 'agora', starred: true },
-  { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h' },
+  { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h', collection: 'Defesa' },
   { id: 'c3', label: 'Servidores ativos por órgão', meta: 'ontem' },
-  { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias' },
+  { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias', collection: 'Educação' },
   { id: 'c5', label: 'Emendas parlamentares 2024', meta: '1 sem' },
   { id: 'c6', label: 'Auxílio-saúde de servidores', meta: '2 sem' },
 ];
@@ -162,6 +163,7 @@ export function App() {
             label: i.label,
             meta: i.updatedAt,
             ...(i.starred ? { starred: true } : {}),
+            ...(i.collection ? { collection: i.collection } : {}),
           })),
         ),
       )
@@ -188,6 +190,26 @@ export function App() {
         setError(
           e instanceof Error ? e.message : 'Não foi possível atualizar o estado do estrelado.',
         );
+    });
+  };
+
+  // NF-G-1 phase 2: optimistic collection assignment with revert-on-failure.
+  const applyCollection = (id: string, value: string | null) =>
+    setHistory((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const { collection: _omit, ...rest } = c;
+        return value ? { ...rest, collection: value } : rest;
+      }),
+    );
+
+  const handleCollection = (id: string, collection: string | null) => {
+    const previous = history.find((c) => c.id === id)?.collection ?? null;
+    applyCollection(id, collection);
+    void setConversationCollection(id, collection).catch((e) => {
+      applyCollection(id, previous);
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      else setError(e instanceof Error ? e.message : 'Não foi possível salvar a coleção.');
     });
   };
 
@@ -410,6 +432,7 @@ export function App() {
             onSelect={setActiveId}
             onNew={handleNew}
             onStar={handleStar}
+            onCollection={handleCollection}
           />
           <main className="convo">
             {showEmpty ? (

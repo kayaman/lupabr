@@ -49,6 +49,7 @@ export type ConversationListItem = {
   label: string;
   updatedAt: string;
   starred?: boolean;
+  collection?: string;
 };
 
 async function authedFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -101,6 +102,21 @@ export async function setConversationStarred(id: string, starred: boolean): Prom
   await authedFetch(`/conversations/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ starred }),
+  });
+}
+
+/**
+ * NF-G-1 phase 2: assign a conversation to a named collection bucket, or
+ * pass null to remove it from any bucket. The backend validates the name
+ * shape (1–40 chars after trim).
+ */
+export async function setConversationCollection(
+  id: string,
+  collection: string | null,
+): Promise<void> {
+  await authedFetch(`/conversations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ collection }),
   });
 }
 
