@@ -178,6 +178,7 @@ textarea {
   border: 0;
   background: transparent;
   text-align: left;
+  text-decoration: none;
   width: 100%;
   transition: background var(--duration-fast) var(--ease-out);
 }

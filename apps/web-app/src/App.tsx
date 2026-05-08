@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Answer, renderBlock } from './components/Answer';
 import { AuthErrorCard } from './components/AuthErrorCard';
 import { AuthExpiredModal } from './components/AuthExpiredModal';
@@ -138,7 +139,7 @@ const SAMPLE: ConversationState = {
 
 export function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
-  const [activeId, setActiveId] = useState<string | null>('c1');
+  const navigate = useNavigate();
   const [convo, setConvo] = useState<ConversationState>(SAMPLE);
   const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
   const [pending, setPending] = useState(false);
@@ -152,6 +153,12 @@ export function App() {
     void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
     if (callbackError) clearCallbackError();
   }, [callbackError]);
+
+  // V-4: dynamic <title> per route. Crawlers without JS see the index.html
+  // default; users in-browser get the question reflected in the tab.
+  useEffect(() => {
+    document.title = convo.question ? `${convo.question} · Lupa Brasil` : 'Lupa Brasil — Web App';
+  }, [convo.question]);
 
   useEffect(() => {
     if (!authed) return;
@@ -247,7 +254,9 @@ export function App() {
         sources: res.sources,
         asOf: res.asOf,
       });
-      setActiveId(res.conversationId);
+      // V-4: deep-link the new conversation so reload / share / back-button
+      // all resolve to the same view.
+      navigate(`/c/${res.conversationId}`);
     } catch (e) {
       if (e instanceof AuthExpiredError) {
         sessionStorage.setItem(COMPOSER_DRAFT_KEY, q);
@@ -268,8 +277,8 @@ export function App() {
 
   const handleNew = () => {
     setConvo(EMPTY);
-    setActiveId(null);
     setError(null);
+    navigate('/');
   };
 
   // NF wave 3: render an assistant turn's blocks back to plain text for
@@ -427,9 +436,7 @@ export function App() {
       <PhoneVerifyGate>
         <div className="app-main">
           <Sidebar
-            active={activeId}
             conversations={history}
-            onSelect={setActiveId}
             onNew={handleNew}
             onStar={handleStar}
             onCollection={handleCollection}
