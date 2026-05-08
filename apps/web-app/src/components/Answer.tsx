@@ -162,6 +162,9 @@ export function AnswerToolbar({
   onRetry,
   onFeedback,
   feedback,
+  onSimplify,
+  simplified,
+  simplifyBusy,
 }: {
   sharePayload?: SharePayload;
   cardData?: AnswerCardData;
@@ -169,6 +172,9 @@ export function AnswerToolbar({
   onRetry?: () => void;
   onFeedback?: (kind: 'up' | 'down') => void;
   feedback?: 'up' | 'down' | null;
+  onSimplify?: () => void;
+  simplified?: boolean;
+  simplifyBusy?: boolean;
 }) {
   return (
     <div className="answer-toolbar">
@@ -199,6 +205,24 @@ export function AnswerToolbar({
         Refazer
       </button>
       {sharePayload && <ShareButton payload={sharePayload} {...(cardData ? { cardData } : {})} />}
+      {onSimplify && (
+        <button
+          className={`tool-btn ${simplified ? 'on' : ''}`}
+          type="button"
+          onClick={onSimplify}
+          disabled={simplifyBusy}
+          aria-pressed={!!simplified}
+          aria-label={simplified ? 'Voltar à versão original' : 'Simplificar resposta'}
+          title={simplified ? 'Versão original' : 'Explicar para um adolescente'}
+        >
+          <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12h18" />
+            <path d="M3 6h12" />
+            <path d="M3 18h8" />
+          </svg>
+          {simplifyBusy ? 'Simplificando…' : simplified ? 'Original' : 'Simplificar'}
+        </button>
+      )}
       <div style={{ flex: 1 }} />
       <button
         className={`tool-btn ${feedback === 'up' ? 'on' : ''}`}
@@ -254,6 +278,9 @@ export function Answer({
   onFeedback,
   feedback,
   lede,
+  onSimplify,
+  simplified,
+  simplifyBusy,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -267,6 +294,9 @@ export function Answer({
   onFeedback?: (kind: 'up' | 'down') => void;
   feedback?: 'up' | 'down' | null;
   lede?: string;
+  onSimplify?: () => void;
+  simplified?: boolean;
+  simplifyBusy?: boolean;
 }) {
   return (
     <div className="answer">
@@ -286,6 +316,9 @@ export function Answer({
         {...(onRetry ? { onRetry } : {})}
         {...(onFeedback ? { onFeedback } : {})}
         {...(feedback ? { feedback } : {})}
+        {...(onSimplify ? { onSimplify } : {})}
+        {...(simplified ? { simplified: true } : {})}
+        {...(simplifyBusy ? { simplifyBusy: true } : {})}
       />
       {followUps && followUps.length > 0 && onFollowUp && (
         <div className="follow-ups" aria-label="Sugestões de continuação">

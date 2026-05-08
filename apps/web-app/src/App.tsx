@@ -15,6 +15,7 @@ import {
   listConversations,
   postFeedback,
   setConversationStarred,
+  simplifyAnswer,
 } from './lib/api';
 import { getCurrentUserOrNull, login } from './lib/auth';
 import {
@@ -276,6 +277,55 @@ export function App() {
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [feedbackByTurn, setFeedbackByTurn] = useState<Record<number, 'up' | 'down'>>({});
 
+  // NF-C-3: per-turn cache for simplified versions of answers. Map index →
+  // { blocks, lede }. Toggle just flips a flag rather than re-fetching.
+  type SimplifiedTurn = { blocks: AnswerBlock[]; lede?: string };
+  const [simplifiedByTurn, setSimplifiedByTurn] = useState<Record<number, SimplifiedTurn>>({});
+  const [simplifiedActive, setSimplifiedActive] = useState<Record<number, boolean>>({});
+  const [simplifyBusyTurn, setSimplifyBusyTurn] = useState<number | null>(null);
+
+  const handleSimplify = async (turnIndex: number) => {
+    const turn = convo.turns[turnIndex];
+    if (!turn || turn.role !== 'assistant') return;
+    // Toggle off if a simplified version is already active.
+    if (simplifiedActive[turnIndex]) {
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: false }));
+      return;
+    }
+    // Toggle on if cached.
+    if (simplifiedByTurn[turnIndex]) {
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: true }));
+      return;
+    }
+    // First request — call API and cache.
+    setSimplifyBusyTurn(turnIndex);
+    try {
+      const res = await simplifyAnswer({
+        blocks: turn.blocks,
+        sources: convo.sources,
+        ...(turn.followUps ? { followUps: turn.followUps } : {}),
+        ...(turn.lede ? { lede: turn.lede } : {}),
+      });
+      setSimplifiedByTurn((prev) => ({
+        ...prev,
+        [turnIndex]: {
+          blocks: res.blocks,
+          ...(res.lede ? { lede: res.lede } : {}),
+        },
+      }));
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: true }));
+    } catch (e) {
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      else if (e instanceof QuotaExceededError) {
+        setError(e.serverMessage || 'Você atingiu o limite diário de perguntas.');
+      } else {
+        setError(e instanceof Error ? e.message : 'Não foi possível simplificar a resposta.');
+      }
+    } finally {
+      setSimplifyBusyTurn(null);
+    }
+  };
+
   const handleCopyTurn = async (blocks: AnswerBlock[]) => {
     const text = blocksToPlain(blocks);
     try {
@@ -389,12 +439,25 @@ export function App() {
                           streaming={!!turn.streaming}
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
-                          {...(turn.lede ? { lede: turn.lede } : {})}
+                          {...(() => {
+                            const active = simplifiedActive[i] && simplifiedByTurn[i];
+                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                            return lede ? { lede } : {};
+                          })()}
                           onFollowUp={handleSend}
-                          onCopy={() => handleCopyTurn(turn.blocks)}
+                          onCopy={() =>
+                            handleCopyTurn(
+                              simplifiedActive[i] && simplifiedByTurn[i]
+                                ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                                : turn.blocks,
+                            )
+                          }
                           onRetry={handleRetry}
                           onFeedback={(k) => handleFeedback(i, k)}
                           {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
+                          onSimplify={() => handleSimplify(i)}
+                          {...(simplifiedActive[i] ? { simplified: true } : {})}
+                          {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
                           sharePayload={(() => {
                             const lead = turn.blocks.find((b) => b.kind === 'lead');
                             const callout = turn.blocks.find((b) => b.kind === 'callout');
@@ -422,9 +485,10 @@ export function App() {
                             };
                           })()}
                         >
-                          {turn.blocks.map((b, j) =>
-                            renderBlock(b, j, topicSlug ? { topicSlug } : undefined),
-                          )}
+                          {(simplifiedActive[i] && simplifiedByTurn[i]
+                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                            : turn.blocks
+                          ).map((b, j) => renderBlock(b, j, topicSlug ? { topicSlug } : undefined))}
                         </Answer>
                       </div>
                     ),
