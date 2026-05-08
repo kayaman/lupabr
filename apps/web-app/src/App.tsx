@@ -326,8 +326,11 @@ export function App() {
     }
   };
 
-  const handleCopyTurn = async (blocks: AnswerBlock[]) => {
-    const text = blocksToPlain(blocks);
+  const handleCopyTurn = async (blocks: AnswerBlock[], lede?: string) => {
+    const body = blocksToPlain(blocks);
+    // NF-A-3 polish: prepend the "Por que isso importa" lede above the body
+    // so the clipboard payload leads with the citizen-grade framing.
+    const text = lede ? `${lede}\n\n${body}` : body;
     try {
       await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.com`);
       setCopyToast('Resposta copiada.');
@@ -445,13 +448,13 @@ export function App() {
                             return lede ? { lede } : {};
                           })()}
                           onFollowUp={handleSend}
-                          onCopy={() =>
+                          onCopy={() => {
+                            const active = simplifiedActive[i] && simplifiedByTurn[i];
                             handleCopyTurn(
-                              simplifiedActive[i] && simplifiedByTurn[i]
-                                ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
-                                : turn.blocks,
-                            )
-                          }
+                              active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
+                              active ? simplifiedByTurn[i]?.lede : turn.lede,
+                            );
+                          }}
                           onRetry={handleRetry}
                           onFeedback={(k) => handleFeedback(i, k)}
                           {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
