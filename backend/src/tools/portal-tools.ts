@@ -36,7 +36,19 @@ export type AnswerBlock =
       rows: string[][];
     };
 
-export type Source = { date: string; name: string; url: string };
+export type SourceKind = 'empenho' | 'contrato' | 'orgao' | 'servidor' | 'documento';
+
+export type Source = {
+  date: string;
+  name: string;
+  url: string;
+  // NF-E-1: optional structured fields powering the citation drill-down drawer.
+  kind?: SourceKind;
+  id?: string;
+  orgao?: string;
+  valor?: string;
+  notas?: string;
+};
 
 export type FinalAnswer = {
   blocks: AnswerBlock[];
@@ -143,13 +155,37 @@ export const TOOLS: Anthropic.Tool[] = [
         },
         sources: {
           type: 'array',
-          description: 'Citations referenced in the answer; minimum 1.',
+          description:
+            'Citations referenced in the answer; minimum 1. Populate optional structured fields (kind/id/orgao/valor/notas) whenever the data comes from a known tool — they power the citation drill-down drawer.',
           items: {
             type: 'object',
             properties: {
               date: { type: 'string', description: 'DD/MM/YYYY' },
               name: { type: 'string' },
               url: { type: 'string' },
+              kind: {
+                type: 'string',
+                enum: ['empenho', 'contrato', 'orgao', 'servidor', 'documento'],
+                description: 'Tipo do documento; usado para o ícone e o rótulo no drawer.',
+              },
+              id: {
+                type: 'string',
+                description:
+                  'Identificador estável (nº empenho, nº contrato, código SIAFI do órgão, etc).',
+              },
+              orgao: {
+                type: 'string',
+                description: 'Órgão / unidade gestora responsável, quando aplicável.',
+              },
+              valor: {
+                type: 'string',
+                description:
+                  'Valor formatado em PT-BR (R$ 4.218.770,00) — só para itens monetários.',
+              },
+              notas: {
+                type: 'string',
+                description: 'Contexto adicional curto (até 280 chars). Não opinar.',
+              },
             },
             required: ['date', 'name', 'url'],
           },

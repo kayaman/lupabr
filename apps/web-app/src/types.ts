@@ -1,7 +1,16 @@
+export type SourceKind = 'empenho' | 'contrato' | 'orgao' | 'servidor' | 'documento';
+
 export type Source = {
   date: string;
   name: string;
   url: string;
+  // NF-E-1: optional structured pointer for the drill-down drawer.
+  kind?: SourceKind;
+  id?: string;
+  // Optional richer detail Claude may surface.
+  orgao?: string;
+  valor?: string;
+  notas?: string;
 };
 
 export type ConversationSummary = {

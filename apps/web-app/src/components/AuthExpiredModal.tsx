@@ -10,7 +10,6 @@ export function AuthExpiredModal({ onDismiss }: AuthExpiredModalProps) {
   };
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: backdrop is a dismiss-trap, not a button or section
     <div
       className="modal-backdrop"
       onClick={onDismiss}

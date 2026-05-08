@@ -22,10 +22,18 @@ const BUDGET_EXCEEDED_ANSWER: FinalAnswer = {
 // III-5: Zod schema for the structured final answer. Anything that doesn't
 // parse against this gets rejected; the user sees a generic PT-BR error
 // instead of malformed UI.
+// NF-E-1: structured fields enable the citation drill-down drawer.
+// All extra fields are optional so older answers keep parsing.
+const SourceKindSchema = z.enum(['empenho', 'contrato', 'orgao', 'servidor', 'documento']);
 const SourceSchema = z.object({
   date: z.string(),
   name: z.string(),
   url: z.string(),
+  kind: SourceKindSchema.optional(),
+  id: z.string().max(80).optional(),
+  orgao: z.string().max(160).optional(),
+  valor: z.string().max(40).optional(),
+  notas: z.string().max(320).optional(),
 });
 
 const BarRowSchema = z.object({
@@ -115,6 +123,15 @@ SÉRIE TEMPORAL (line-chart) — autopilot NF-B-1
 PERGUNTAS DE SEGUIMENTO (follow_ups) — NF-C-1
 - Termine sempre com 3 perguntas-sugestão em \`follow_ups\` que sejam continuações naturais.
 - PT-BR, casual, no máximo 80 caracteres cada. Exemplos: "e em 2023?", "como compara com Educação?", "quem foi o maior beneficiado?".
+
+FONTES ESTRUTURADAS (sources) — NF-E-1
+- Cada item em \`sources\` deve conter \`date\`, \`name\`, \`url\` (obrigatórios) e, sempre que possível, os campos opcionais para o drill-down do cidadão:
+  - \`kind\`: um de "empenho" | "contrato" | "orgao" | "servidor" | "documento".
+  - \`id\`: identificador estável quando aplicável. Exemplos: "2024NE000142" para empenho, "240/2024" para contrato, "26000" (código SIAFI) para órgão, CPF mascarado para servidor.
+  - \`orgao\`: nome do órgão responsável quando útil ("Ministério da Saúde · UG 250000").
+  - \`valor\`: valor formatado em PT-BR quando o item for monetário ("R$ 4.218.770,00"). Use vírgula decimal.
+  - \`notas\`: até 280 caracteres com contexto adicional (ex.: descrição do empenho, objeto do contrato, função orçamentária). Não opine.
+- Mantenha a tag \`kind\` consistente com o tipo do documento. Não invente IDs — só preencha quando vierem das tools.
 
 QUANDO NÃO HÁ DADOS
 - Se nenhuma ferramenta retornar resultado relevante, chame finalize_answer com um bloco \`body\` honesto explicando que não foi possível obter os dados, e sources vazio (array vazio é aceito apenas neste caso).
