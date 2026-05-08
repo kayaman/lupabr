@@ -315,6 +315,16 @@ resource "aws_apigatewayv2_route" "ask" {
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
 }
 
+# NF-C-3: POST /ask/simplify rewrites an existing answer in plain language.
+# Same Lambda, same auth, branches on path inside the handler.
+resource "aws_apigatewayv2_route" "ask_simplify" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "POST /ask/simplify"
+  target             = "integrations/${aws_apigatewayv2_integration.ask.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
 resource "aws_apigatewayv2_route" "conversations_list" {
   api_id             = aws_apigatewayv2_api.this.id
   route_key          = "GET /conversations"

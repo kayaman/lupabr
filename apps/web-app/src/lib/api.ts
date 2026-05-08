@@ -120,6 +120,36 @@ export async function postFeedback(args: {
 }
 
 /**
+ * NF-C-3: rewrite an answer in plain language for a teenager. Same daily
+ * quota cost as a normal /ask call. Returns the simplified blocks; the
+ * frontend caches the result locally so the toggle is instant on retap.
+ */
+export type SimplifyResponse = {
+  blocks: AnswerBlock[];
+  sources: Source[];
+  followUps?: string[];
+  lede?: string;
+};
+
+export async function simplifyAnswer(input: {
+  blocks: AnswerBlock[];
+  sources: Source[];
+  followUps?: string[];
+  lede?: string;
+}): Promise<SimplifyResponse> {
+  const res = await authedFetch('/ask/simplify', {
+    method: 'POST',
+    body: JSON.stringify({
+      blocks: input.blocks,
+      sources: input.sources,
+      ...(input.followUps ? { follow_ups: input.followUps } : {}),
+      ...(input.lede ? { lede: input.lede } : {}),
+    }),
+  });
+  return (await res.json()) as SimplifyResponse;
+}
+
+/**
  * NF-D-1: public, unauthenticated fetch of trending topics. 5-minute client cache.
  */
 export type TrendingItem = { slug: string; count: number; label: string };

@@ -288,6 +288,86 @@ export async function runChat(args: {
   throw new Error(`Hit MAX_TOOL_ROUNDS (${MAX_TOOL_ROUNDS}) without finalize_answer`);
 }
 
+// NF-C-3: tighter system prompt used by /ask/simplify. Transforms an
+// existing FinalAnswer into plain-language PT-BR for a teenager — same
+// blocks + same numbers, simpler vocabulary, no new data.
+const SIMPLIFY_SYSTEM_PROMPT = `Você é Lupa em modo "explicar para um adolescente de 15 anos".
+
+TAREFA
+- Reescreva uma resposta existente em linguagem mais acessível, mantendo TODOS os números, fontes e a estrutura de \`blocks\` (lead, body, callout, bar-chart, line-chart, data-table).
+- NÃO invente dados. NÃO mude valores. NÃO remova fontes (mantenha o array \`sources\` exatamente como veio).
+- Use frases curtas, vocabulário cotidiano. Substitua jargão: "empenho" → "compromisso de gasto", "liquidação" → "confirmação de entrega", "função orçamentária" → "área", "dotação" → "verba prevista", "favorecido" → "quem recebeu", "UG" → "repartição".
+- Lede (campo \`lede\`): UMA frase ainda mais simples explicando por que isso importa, em PT-BR.
+- Follow-ups (campo \`follow_ups\`): mantenha 3, em linguagem casual.
+
+REGRAS DE FORMATO
+- Idioma: português do Brasil. Tratamento por "você".
+- Vírgula decimal e ponto separador de milhar nos números.
+- Sem opinião, sem adjetivos sensacionalistas.
+
+SAÍDA
+- Chame finalize_answer com o objeto FinalAnswer completo (blocks, sources, follow_ups, lede).`;
+
+const SIMPLIFY_INPUT_SCHEMA = z.object({
+  blocks: z.array(AnswerBlockSchema),
+  sources: z.array(SourceSchema),
+  follow_ups: z.array(z.string()).optional(),
+  lede: z.string().optional(),
+});
+export type SimplifyInput = z.infer<typeof SIMPLIFY_INPUT_SCHEMA>;
+
+/**
+ * NF-C-3: re-prompt Claude with a simplifier system prompt to produce a
+ * plain-language version of an existing answer. Single LLM round (no tools
+ * other than finalize_answer); tokens are bounded.
+ */
+export async function runSimplify(args: {
+  apiKey: string;
+  original: SimplifyInput;
+  logger?: Logger;
+}): Promise<RunChatResult> {
+  const client = new Anthropic({ apiKey: args.apiKey });
+  const log = args.logger;
+
+  const userMessage = `Resposta original (em JSON):\n\n${JSON.stringify(args.original, null, 0).slice(0, 30_000)}\n\nReescreva-a em linguagem acessível para um adolescente, mantendo os mesmos números e fontes. Chame finalize_answer.`;
+
+  const res = await client.messages.create({
+    model: MODEL,
+    max_tokens: 4096,
+    system: SIMPLIFY_SYSTEM_PROMPT,
+    tools: TOOLS,
+    messages: [{ role: 'user', content: userMessage }],
+  });
+
+  const tokensUsed = (res.usage?.input_tokens ?? 0) + (res.usage?.output_tokens ?? 0);
+  const finalize = res.content
+    .filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+    .find((t) => t.name === 'finalize_answer');
+  if (!finalize) {
+    log?.warn('simplify did not call finalize_answer', { stop_reason: res.stop_reason });
+    throw new Error('simplify did not call finalize_answer');
+  }
+  const parsed = FinalAnswerSchema.safeParse(finalize.input);
+  if (!parsed.success) {
+    log?.warn('simplify schema mismatch', { issues: parsed.error.issues.slice(0, 5) });
+    throw new Error('simplify FinalAnswer did not match schema');
+  }
+
+  // Force-preserve original sources — never let the simplifier drop them.
+  const merged: FinalAnswer = {
+    ...parsed.data,
+    sources: args.original.sources,
+  } as FinalAnswer;
+
+  const followUps = parsed.data.follow_ups ?? [];
+  log?.info('simplify finalized', {
+    tokensUsed,
+    blocks: parsed.data.blocks.length,
+    followUps: followUps.length,
+  });
+  return { answer: merged, followUps, assistantTextForLog: '[simplify]' };
+}
+
 export function buildHistoryFromStored(
   stored: { role: 'user' | 'assistant'; content: string }[],
 ): Anthropic.MessageParam[] {
