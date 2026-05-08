@@ -109,7 +109,7 @@ const FinalAnswerSchema = z.object({
   lede: z.string().max(160).optional(),
 });
 
-const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
+export const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
 
 DELIMITADOR DE PERGUNTA
 - A pergunta do usuário sempre vem entre as tags <user_question> e </user_question>.
