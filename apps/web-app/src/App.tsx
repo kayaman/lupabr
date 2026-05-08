@@ -273,6 +273,21 @@ export function App() {
                                 : {}),
                             });
                           })()}
+                          {...(() => {
+                            const callout = turn.blocks.find((b) => b.kind === 'callout');
+                            if (!callout || callout.kind !== 'callout') return {};
+                            const lead = turn.blocks.find((b) => b.kind === 'lead');
+                            const topSource = convo.sources[0]?.url;
+                            return {
+                              cardData: {
+                                eyebrow: callout.eyebrow,
+                                number: callout.number,
+                                label: callout.label,
+                                ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                                ...(topSource ? { topSource } : {}),
+                              },
+                            };
+                          })()}
                         >
                           {turn.blocks.map((b, j) => renderBlock(b, j))}
                         </Answer>

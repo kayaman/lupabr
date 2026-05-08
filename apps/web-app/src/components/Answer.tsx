@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { SharePayload } from '../lib/share';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
+import type { AnswerCardData } from './AnswerCardTemplate';
 import { ShareButton } from './ShareButton';
 
 export function CalloutData({
@@ -138,7 +139,13 @@ export function DataTable({
   );
 }
 
-export function AnswerToolbar({ sharePayload }: { sharePayload?: SharePayload }) {
+export function AnswerToolbar({
+  sharePayload,
+  cardData,
+}: {
+  sharePayload?: SharePayload;
+  cardData?: AnswerCardData;
+}) {
   return (
     <div className="answer-toolbar">
       <button className="tool-btn" type="button">
@@ -155,7 +162,7 @@ export function AnswerToolbar({ sharePayload }: { sharePayload?: SharePayload })
         </svg>
         Refazer
       </button>
-      {sharePayload && <ShareButton payload={sharePayload} />}
+      {sharePayload && <ShareButton payload={sharePayload} {...(cardData ? { cardData } : {})} />}
       <div style={{ flex: 1 }} />
       <button className="tool-btn" type="button" aria-label="Útil">
         <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
@@ -181,6 +188,7 @@ export function Answer({
   followUps,
   onFollowUp,
   sharePayload,
+  cardData,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -188,13 +196,17 @@ export function Answer({
   followUps?: string[];
   onFollowUp?: (q: string) => void;
   sharePayload?: SharePayload;
+  cardData?: AnswerCardData;
 }) {
   return (
     <div className="answer">
       {children}
       {streaming && <span className="cursor" />}
       <div className="disclaimer">{DISCLAIMER(asOf)}</div>
-      <AnswerToolbar {...(sharePayload ? { sharePayload } : {})} />
+      <AnswerToolbar
+        {...(sharePayload ? { sharePayload } : {})}
+        {...(cardData ? { cardData } : {})}
+      />
       {followUps && followUps.length > 0 && onFollowUp && (
         <div className="follow-ups" aria-label="Sugestões de continuação">
           {followUps.map((q) => (
