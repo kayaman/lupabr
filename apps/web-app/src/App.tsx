@@ -519,7 +519,11 @@ export function App() {
             )}
             <Composer onSend={handleSend} disabled={pending} />
           </main>
-          <Sources sources={convo.sources} />
+          <Sources
+            sources={convo.sources}
+            {...(convo.question ? { onRefresh: handleRetry } : {})}
+            {...(pending ? { refreshing: true } : {})}
+          />
         </div>
       </PhoneVerifyGate>
     </div>

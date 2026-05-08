@@ -929,6 +929,28 @@ textarea {
   font: 500 11px / 1 var(--font-mono);
   color: var(--ink-400);
 }
+/* NF-E-2 phase 2: "Atualizar" affordance shown only when any source is stale.
+   Single button at the top of the sources rail; reuses Refazer plumbing. */
+.sources-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--amarelo-100);
+  color: var(--amarelo-700);
+  border: 1px dashed var(--amarelo-500);
+  font: 600 12px / 1.2 var(--font-sans);
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.sources-refresh:hover {
+  background: var(--amarelo-200);
+}
+.sources-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .source {
   background: var(--paper-50);
   border: 1px solid var(--ink-300);
