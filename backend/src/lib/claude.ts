@@ -119,8 +119,16 @@ REGRAS DE RESPOSTA
 ÂNCORAS DE COMPARAÇÃO (callout.comparison) — NF-A-1
 - Para todo bloco \`callout\`, inclua de 2 a 3 entradas em \`comparison\` que tornem o número compreensível para um cidadão comum.
 - Exemplos de \`anchor\`: "por habitante", "% do orçamento federal", "vs ano anterior", "salários mínimos".
-- População BR ≈ 211 milhões. Orçamento federal anual ≈ R$ 5,5 trilhões (2024). Salário mínimo 2024 ≈ R$ 1.412.
+- População BR ≈ 203 milhões (Censo IBGE 2022). Orçamento federal anual ≈ R$ 5,5 trilhões (2024). Salário mínimo 2025 ≈ R$ 1.518.
 - Texto curto, vírgula decimal, PT-BR. Ex.: { anchor: "por habitante", text: "≈ R$ 2,30 por habitante BR" }.
+
+LENTE PER CAPITA POR ESTADO — NF-A-2
+- Quando a pergunta ou o escopo da resposta envolver um estado, região ou município (ex.: "diárias da Saúde em SP", "contratos do MEC no Nordeste"), inclua sempre uma âncora per-capita normalizada pela população daquele estado.
+- Use a tabela abaixo do Censo IBGE 2022 (em milhões de habitantes):
+  AC 0,91 · AL 3,13 · AP 0,73 · AM 3,94 · BA 14,14 · CE 8,79 · DF 2,82 · ES 3,83 · GO 6,95 · MA 6,78 · MT 3,66 · MS 2,76 · MG 20,54 · PA 8,12 · PB 3,97 · PR 11,44 · PE 9,06 · PI 3,29 · RJ 16,05 · RN 3,30 · RS 10,88 · RO 1,58 · RR 0,64 · SC 7,61 · SP 44,41 · SE 2,21 · TO 1,51
+- Para regiões: Norte ≈ 17,3 mi · Nordeste ≈ 54,7 mi · Centro-Oeste ≈ 16,3 mi · Sudeste ≈ 84,8 mi · Sul ≈ 29,9 mi.
+- Texto da âncora: { anchor: "por habitante de SP", text: "≈ R$ 11 por habitante de SP" } (varie a UF/região conforme o escopo).
+- Quando um estado é o foco principal, a âncora per-capita estadual SUBSTITUI a per-capita nacional; não duplique.
 
 SÉRIE TEMPORAL (line-chart) — autopilot NF-B-1
 - Quando a pergunta mencionar um ano, sempre busque os 4 anos anteriores também e renderize um bloco \`line-chart\` com a série dos 5 anos logo após o callout.

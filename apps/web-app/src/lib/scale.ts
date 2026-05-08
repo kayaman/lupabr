@@ -12,8 +12,8 @@
 
 // Anchors — bump annually. Salário mínimo nacional 2025: Lei 14.663/2024.
 const SALARIO_MINIMO_BRL = 1518;
-// Brazilian population — same anchor used in the system prompt.
-const POP_BR = 211_000_000;
+// Brazilian population — IBGE Censo 2022. Bump on next census release.
+const POP_BR = 203_000_000;
 // Approximate annual budget of a small-city prefeitura (~30k habitantes).
 // IBGE/Tesouro 2023 averages cluster around R$ 30 mi; refine if a better
 // reference is available.
