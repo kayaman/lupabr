@@ -18,5 +18,6 @@ await cp(resolve(designSystem, 'assets'), resolve(dist, 'assets'), { recursive: 
 // Marketing source
 await cp(resolve(root, 'index.html'), resolve(dist, 'index.html'));
 await cp(resolve(root, 'site.css'), resolve(dist, 'site.css'));
+await cp(resolve(root, 'trending.js'), resolve(dist, 'trending.js'));
 
 console.log(`built → ${dist}`);

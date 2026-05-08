@@ -15,6 +15,7 @@ import {
   clearCallbackError,
   readCallbackError,
 } from './lib/auth-callback';
+import { buildShareText } from './lib/share';
 import type { AnswerBlock, ChatTurn, ConversationSummary, Source } from './types';
 
 const COMPOSER_DRAFT_KEY = 'lupabr.composer.draft';
@@ -261,6 +262,17 @@ export function App() {
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
                           onFollowUp={handleSend}
+                          sharePayload={(() => {
+                            const lead = turn.blocks.find((b) => b.kind === 'lead');
+                            const callout = turn.blocks.find((b) => b.kind === 'callout');
+                            return buildShareText({
+                              question: convo.question ?? '',
+                              ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                              ...(callout && callout.kind === 'callout'
+                                ? { callout: { number: callout.number, label: callout.label } }
+                                : {}),
+                            });
+                          })()}
                         >
                           {turn.blocks.map((b, j) => renderBlock(b, j))}
                         </Answer>

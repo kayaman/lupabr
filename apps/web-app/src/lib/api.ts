@@ -92,3 +92,26 @@ export async function listConversations(): Promise<ConversationListItem[]> {
 export async function deleteConversation(id: string): Promise<void> {
   await authedFetch(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+/**
+ * NF-D-1: public, unauthenticated fetch of trending topics. 5-minute client cache.
+ */
+export type TrendingItem = { slug: string; count: number; label: string };
+
+let trendingCache: { at: number; items: TrendingItem[] } | null = null;
+const TRENDING_TTL_MS = 5 * 60 * 1000;
+
+export async function getTrending(): Promise<TrendingItem[]> {
+  if (trendingCache && Date.now() - trendingCache.at < TRENDING_TTL_MS) {
+    return trendingCache.items;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/trending`, { credentials: 'omit' });
+    if (!res.ok) return [];
+    const items = (await res.json()) as TrendingItem[];
+    trendingCache = { at: Date.now(), items };
+    return items;
+  } catch {
+    return [];
+  }
+}
