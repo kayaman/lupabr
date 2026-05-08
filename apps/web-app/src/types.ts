@@ -30,6 +30,8 @@ export type ConversationSummary = {
   meta: string;
   // NF-G-1: starred conversations get an "Estrelados" sidebar section.
   starred?: boolean;
+  // NF-G-1 phase 2: optional named collection bucket.
+  collection?: string;
 };
 
 export type BarRow = {

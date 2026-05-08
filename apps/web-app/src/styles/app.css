@@ -210,11 +210,11 @@ textarea {
 }
 .side-item-row .side-item {
   flex: 1;
-  padding-right: 36px; /* leave space for the star */
+  padding-right: 64px; /* leave space for both folder + star */
 }
-.side-star {
+.side-star,
+.side-folder {
   position: absolute;
-  right: 6px;
   top: 50%;
   transform: translateY(-50%);
   width: 26px;
@@ -230,20 +230,37 @@ textarea {
   transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast)
     var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
+.side-star {
+  right: 6px;
+}
+.side-folder {
+  right: 36px;
+}
 .side-item-row:hover .side-star,
+.side-item-row:hover .side-folder,
 .side-star.on,
-.side-star:focus-visible {
+.side-folder.on,
+.side-star:focus-visible,
+.side-folder:focus-visible {
   opacity: 1;
 }
 .side-star.on {
   color: var(--amarelo-500);
 }
-.side-star:hover {
-  background: var(--ink-100);
-  color: var(--amarelo-700);
+.side-folder.on {
+  color: var(--verde-700);
 }
+.side-star:hover,
+.side-folder:hover {
+  background: var(--ink-100);
+}
+.side-star:hover,
 .side-star.on:hover {
   color: var(--amarelo-700);
+}
+.side-folder:hover,
+.side-folder.on:hover {
+  color: var(--verde-700);
 }
 
 .convo {
