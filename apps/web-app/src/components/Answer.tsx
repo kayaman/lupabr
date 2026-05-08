@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { SharePayload } from '../lib/share';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 import type { AnswerCardData } from './AnswerCardTemplate';
+import { BlockExport } from './BlockExport';
 import { GlossaryText } from './GlossaryText';
 import { ScaleNumber } from './ScaleNumber';
 import { ShareButton } from './ShareButton';
@@ -280,7 +281,8 @@ export function Answer({
   );
 }
 
-export function renderBlock(block: AnswerBlock, i: number) {
+export function renderBlock(block: AnswerBlock, i: number, opts?: { topicSlug?: string }) {
+  const slug = opts?.topicSlug;
   switch (block.kind) {
     case 'lead':
       return (
@@ -296,31 +298,38 @@ export function renderBlock(block: AnswerBlock, i: number) {
       );
     case 'callout':
       return (
-        <CalloutData
-          key={i}
-          eyebrow={block.eyebrow}
-          number={block.number}
-          label={block.label}
-          {...(block.comparison ? { comparison: block.comparison } : {})}
-        />
+        <BlockExport key={i} kind="callout" {...(slug ? { topicSlug: slug } : {})}>
+          <CalloutData
+            eyebrow={block.eyebrow}
+            number={block.number}
+            label={block.label}
+            {...(block.comparison ? { comparison: block.comparison } : {})}
+          />
+        </BlockExport>
       );
     case 'bar-chart':
       return (
-        <BarChart
-          key={i}
-          rows={block.rows}
-          {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
-        />
+        <BlockExport key={i} kind="bar-chart" {...(slug ? { topicSlug: slug } : {})}>
+          <BarChart
+            rows={block.rows}
+            {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
+          />
+        </BlockExport>
       );
     case 'line-chart':
       return (
-        <LineChart
-          key={i}
-          rows={block.rows}
-          {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
-        />
+        <BlockExport key={i} kind="line-chart" {...(slug ? { topicSlug: slug } : {})}>
+          <LineChart
+            rows={block.rows}
+            {...(block.accentIdx !== undefined ? { accentIdx: block.accentIdx } : {})}
+          />
+        </BlockExport>
       );
     case 'data-table':
-      return <DataTable key={i} headers={block.headers} rows={block.rows} />;
+      return (
+        <BlockExport key={i} kind="data-table" {...(slug ? { topicSlug: slug } : {})}>
+          <DataTable headers={block.headers} rows={block.rows} />
+        </BlockExport>
+      );
   }
 }
