@@ -1,9 +1,8 @@
+import { NavLink } from 'react-router-dom';
 import type { ConversationSummary } from '../types';
 
 type SidebarProps = {
-  active: string | null;
   conversations: ConversationSummary[];
-  onSelect: (id: string) => void;
   onNew: () => void;
   onStar: (id: string, starred: boolean) => void;
   onCollection: (id: string, collection: string | null) => void;
@@ -79,14 +78,10 @@ const FolderIcon = ({ filled }: { filled: boolean }) => (
 
 function Row({
   c,
-  active,
-  onSelect,
   onStar,
   onCollection,
 }: {
   c: ConversationSummary;
-  active: boolean;
-  onSelect: (id: string) => void;
   onStar: (id: string, starred: boolean) => void;
   onCollection: (id: string, collection: string | null) => void;
 }) {
@@ -101,22 +96,21 @@ function Row({
         : `Salvar "${c.label}" em qual coleção?`,
       c.collection ?? '',
     );
-    if (next === null) return; // user cancelled
+    if (next === null) return;
     const trimmed = next.trim();
     onCollection(c.id, trimmed.length > 0 ? trimmed : null);
   };
 
   return (
-    <div className={`side-item-row ${active ? 'active' : ''}`}>
-      <button
-        className={`side-item ${active ? 'active' : ''}`}
-        onClick={() => onSelect(c.id)}
-        type="button"
+    <div className="side-item-row">
+      <NavLink
+        to={`/c/${c.id}`}
+        className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}
       >
         <ChatIcon />
         <span className="label">{c.label}</span>
         <span className="meta">{c.meta}</span>
-      </button>
+      </NavLink>
       <button
         className={`side-folder ${c.collection ? 'on' : ''}`}
         onClick={promptCollection}
@@ -144,14 +138,7 @@ function Row({
   );
 }
 
-export function Sidebar({
-  active,
-  conversations,
-  onSelect,
-  onNew,
-  onStar,
-  onCollection,
-}: SidebarProps) {
+export function Sidebar({ conversations, onNew, onStar, onCollection }: SidebarProps) {
   const { starred, collections, today, past } = partition(conversations);
 
   return (
@@ -168,14 +155,7 @@ export function Sidebar({
         <div className="side-section">
           <div className="side-eyebrow">Estrelados</div>
           {starred.map((c) => (
-            <Row
-              key={c.id}
-              c={c}
-              active={active === c.id}
-              onSelect={onSelect}
-              onStar={onStar}
-              onCollection={onCollection}
-            />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}
@@ -184,14 +164,7 @@ export function Sidebar({
         <div className="side-section" key={`coll-${bucket.name}`}>
           <div className="side-eyebrow">{bucket.name}</div>
           {bucket.items.map((c) => (
-            <Row
-              key={c.id}
-              c={c}
-              active={active === c.id}
-              onSelect={onSelect}
-              onStar={onStar}
-              onCollection={onCollection}
-            />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       ))}
@@ -200,14 +173,7 @@ export function Sidebar({
         <div className="side-section">
           <div className="side-eyebrow">Hoje</div>
           {today.map((c) => (
-            <Row
-              key={c.id}
-              c={c}
-              active={active === c.id}
-              onSelect={onSelect}
-              onStar={onStar}
-              onCollection={onCollection}
-            />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}
@@ -216,14 +182,7 @@ export function Sidebar({
         <div className="side-section">
           <div className="side-eyebrow">Anteriores</div>
           {past.map((c) => (
-            <Row
-              key={c.id}
-              c={c}
-              active={active === c.id}
-              onSelect={onSelect}
-              onStar={onStar}
-              onCollection={onCollection}
-            />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}
