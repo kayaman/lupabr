@@ -1,5 +1,14 @@
 export type SourceKind = 'empenho' | 'contrato' | 'orgao' | 'servidor' | 'documento';
 
+export type RelatedSource = {
+  name: string;
+  url: string;
+  kind?: SourceKind;
+  id?: string;
+  valor?: string;
+  notas?: string;
+};
+
 export type Source = {
   date: string;
   name: string;
@@ -11,6 +20,8 @@ export type Source = {
   orgao?: string;
   valor?: string;
   notas?: string;
+  // NF-E-3: similar contracts/empenhos surfaced inside the drawer.
+  related?: RelatedSource[];
 };
 
 export type ConversationSummary = {

@@ -91,6 +91,33 @@ export function SourceDrawer({ source, index, onClose }: Props) {
           </svg>
         </a>
 
+        {source.related && source.related.length > 0 && (
+          <section className="source-drawer-related">
+            <h4 className="source-drawer-related-eyebrow">Relacionados</h4>
+            {source.related.map((r) => {
+              const rHref = r.url.startsWith('http') ? r.url : `https://${r.url}`;
+              return (
+                <a
+                  key={`${r.url}-${r.id ?? r.name}`}
+                  className="source-drawer-related-item"
+                  href={rHref}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  <div className="related-row">
+                    {r.kind && <span className="related-kind">{KIND_LABEL[r.kind]}</span>}
+                    <span className="related-name">{r.name}</span>
+                  </div>
+                  <div className="related-meta">
+                    {r.valor && <span className="related-valor num">{r.valor}</span>}
+                    {r.notas && <span className="related-notas">{r.notas}</span>}
+                  </div>
+                </a>
+              );
+            })}
+          </section>
+        )}
+
         <div className="source-drawer-disclaimer">
           Os dados são extraídos do Portal da Transparência. Confira sempre na fonte original.
         </div>
