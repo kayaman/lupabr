@@ -393,6 +393,52 @@ textarea {
   padding-top: 12px;
 }
 
+/* NF-D-1: trending suggestions on empty state */
+.empty-trending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+.empty-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+}
+
+/* NF-F-3: share toast */
+.toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--paper-50);
+  color: var(--ink-900);
+  border: 1px solid var(--ink-200);
+  border-left: 4px solid var(--verde-500);
+  padding: 10px 16px;
+  box-shadow: var(--shadow-md);
+  font: 500 13px / 1 var(--font-sans);
+  animation: toast-fade 2s ease-out;
+}
+@keyframes toast-fade {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
+  }
+  10%,
+  90% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
+  }
+}
+
 .data-table {
   border-collapse: collapse;
   width: 100%;
