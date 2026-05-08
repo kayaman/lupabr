@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { SharePayload } from '../lib/share';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 import type { AnswerCardData } from './AnswerCardTemplate';
+import { GlossaryText } from './GlossaryText';
 import { ShareButton } from './ShareButton';
 
 export function CalloutData({
@@ -281,13 +282,13 @@ export function renderBlock(block: AnswerBlock, i: number) {
     case 'lead':
       return (
         <div className="lead" key={i}>
-          {block.text}
+          <GlossaryText>{block.text}</GlossaryText>
         </div>
       );
     case 'body':
       return (
         <div className="body" key={i}>
-          {block.text}
+          <GlossaryText>{block.text}</GlossaryText>
         </div>
       );
     case 'callout':
