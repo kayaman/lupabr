@@ -101,6 +101,44 @@ export async function listConversationsByUser(userSub: string): Promise<StoredCo
   return (res.Items ?? []) as StoredConversation[];
 }
 
+// NF-F-2: feedback record stored under the conversation. Idempotent —
+// re-submitting the same {conversationId, turnIndex} simply overwrites,
+// which lets users change their mind. `kind: null` is what we write to
+// "remove" the vote (the toggle-off case from the UI).
+export type StoredFeedback = {
+  PK: string; // CONV#<conversationId>
+  SK: string; // FEEDBACK#<turnIndex padded>
+  conversationId: string;
+  turnIndex: number;
+  kind: 'up' | 'down' | null;
+  userSub: string;
+  createdAt: string;
+  expiresAt?: number;
+};
+
+const FEEDBACK_RETENTION_SECONDS = 365 * 24 * 3600;
+
+export async function saveFeedback(args: {
+  userSub: string;
+  conversationId: string;
+  turnIndex: number;
+  kind: 'up' | 'down' | null;
+}): Promise<StoredFeedback> {
+  const now = new Date().toISOString();
+  const item: StoredFeedback = {
+    PK: `CONV#${args.conversationId}`,
+    SK: `FEEDBACK#${String(args.turnIndex).padStart(6, '0')}`,
+    conversationId: args.conversationId,
+    turnIndex: args.turnIndex,
+    kind: args.kind,
+    userSub: args.userSub,
+    createdAt: now,
+    expiresAt: Math.floor(Date.now() / 1000) + FEEDBACK_RETENTION_SECONDS,
+  };
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: item }));
+  return item;
+}
+
 /**
  * NF-G-1: atomic star toggle. Sets `starred = true` or removes the attribute
  * entirely so listings stay tidy. ConditionExpression ensures the conversation

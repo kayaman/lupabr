@@ -103,6 +103,21 @@ export async function setConversationStarred(id: string, starred: boolean): Prom
 }
 
 /**
+ * NF-F-2: persist thumbs feedback for a specific assistant turn.
+ * `kind: null` removes the previous vote (toggle-off).
+ */
+export async function postFeedback(args: {
+  conversationId: string;
+  turnIndex: number;
+  kind: 'up' | 'down' | null;
+}): Promise<void> {
+  await authedFetch(`/conversations/${encodeURIComponent(args.conversationId)}/feedback`, {
+    method: 'POST',
+    body: JSON.stringify({ turnIndex: args.turnIndex, kind: args.kind }),
+  });
+}
+
+/**
  * NF-D-1: public, unauthenticated fetch of trending topics. 5-minute client cache.
  */
 export type TrendingItem = { slug: string; count: number; label: string };

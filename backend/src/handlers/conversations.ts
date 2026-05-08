@@ -7,6 +7,7 @@ import {
   getConversation,
   listConversationsByUser,
   listMessages,
+  saveFeedback,
   setConversationStar,
 } from '../lib/ddb';
 import { type ErrorCode, userFacingError } from '../lib/errors';
@@ -16,7 +17,7 @@ import { isUlid } from '../lib/validate';
 const corsHeaders = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Access-Control-Allow-Methods': 'GET, DELETE, PATCH, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, PATCH, OPTIONS',
   'Content-Type': 'application/json',
 };
 
@@ -121,6 +122,33 @@ export const handler = async (
     }
     log.with({ sub }).info('conversation star toggled', { conversationId: id, starred });
     return ok(200, { id, starred });
+  }
+
+  // NF-F-2: POST /conversations/:id/feedback { turnIndex: number, kind: 'up'|'down'|null }
+  // Persists thumbs feedback per assistant turn. Idempotent — overwrites on re-submit.
+  const feedbackPath =
+    event.requestContext.http.path?.endsWith('/feedback') || event.rawPath?.endsWith('/feedback');
+  if (method === 'POST' && id && feedbackPath) {
+    let body: unknown;
+    try {
+      body = JSON.parse(event.body ?? '{}');
+    } catch {
+      return err('validation');
+    }
+    const { turnIndex, kind } = body as { turnIndex?: unknown; kind?: unknown };
+    if (typeof turnIndex !== 'number' || !Number.isInteger(turnIndex) || turnIndex < 0) {
+      return err('validation');
+    }
+    if (kind !== 'up' && kind !== 'down' && kind !== null) {
+      return err('validation');
+    }
+
+    const conversation = await getConversation(sub, id);
+    if (!conversation) return err('not_found');
+
+    await saveFeedback({ userSub: sub, conversationId: id, turnIndex, kind });
+    log.with({ sub }).info('feedback saved', { conversationId: id, turnIndex, kind });
+    return ok(200, { id, turnIndex, kind });
   }
 
   return err('method_not_allowed');

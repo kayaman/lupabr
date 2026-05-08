@@ -13,6 +13,7 @@ import {
   QuotaExceededError,
   ask,
   listConversations,
+  postFeedback,
   setConversationStarred,
 } from './lib/api';
 import { getCurrentUserOrNull, login } from './lib/auth';
@@ -291,14 +292,28 @@ export function App() {
   };
 
   const handleFeedback = (turnIndex: number, kind: 'up' | 'down') => {
+    // Optimistic toggle; the backend record is overwritten on every vote.
+    let nextKind: 'up' | 'down' | null = kind;
     setFeedbackByTurn((prev) => {
       const next = { ...prev };
-      if (next[turnIndex] === kind) delete next[turnIndex];
-      else next[turnIndex] = kind;
+      if (next[turnIndex] === kind) {
+        delete next[turnIndex];
+        nextKind = null;
+      } else {
+        next[turnIndex] = kind;
+      }
       return next;
     });
-    // Persist to backend deferred — wave 3 polish only ships local feedback
-    // affordance; the API endpoint lands with NF-F-2.
+    if (!convo.id) return; // demo data / unsaved conversation
+    void postFeedback({
+      conversationId: convo.id,
+      turnIndex,
+      kind: nextKind,
+    }).catch((e) => {
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      // Non-auth errors are silent: the local toggle still reflects intent
+      // and the next click will retry the persist.
+    });
   };
 
   const showEmpty = convo.turns.length === 0;
