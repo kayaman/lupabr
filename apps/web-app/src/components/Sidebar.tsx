@@ -5,19 +5,25 @@ type SidebarProps = {
   conversations: ConversationSummary[];
   onSelect: (id: string) => void;
   onNew: () => void;
+  onStar: (id: string, starred: boolean) => void;
 };
 
 const TODAY_CUTOFF_HOURS = 24;
 
 function partition(conversations: ConversationSummary[]) {
+  const starred: ConversationSummary[] = [];
   const today: ConversationSummary[] = [];
   const past: ConversationSummary[] = [];
   for (const c of conversations) {
+    if (c.starred) {
+      starred.push(c);
+      continue;
+    }
     const recent = /^(agora|\d+\s*(min|h))$/i.test(c.meta);
     (recent ? today : past).push(c);
   }
   void TODAY_CUTOFF_HOURS;
-  return { today, past };
+  return { starred, today, past };
 }
 
 const ChatIcon = () => (
@@ -26,8 +32,58 @@ const ChatIcon = () => (
   </svg>
 );
 
-export function Sidebar({ active, conversations, onSelect, onNew }: SidebarProps) {
-  const { today, past } = partition(conversations);
+const StarIcon = ({ filled }: { filled: boolean }) => (
+  <svg
+    className="lu lu-sm"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    fill={filled ? 'currentColor' : 'none'}
+  >
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </svg>
+);
+
+function Row({
+  c,
+  active,
+  onSelect,
+  onStar,
+}: {
+  c: ConversationSummary;
+  active: boolean;
+  onSelect: (id: string) => void;
+  onStar: (id: string, starred: boolean) => void;
+}) {
+  return (
+    <div className={`side-item-row ${active ? 'active' : ''}`}>
+      <button
+        className={`side-item ${active ? 'active' : ''}`}
+        onClick={() => onSelect(c.id)}
+        type="button"
+      >
+        <ChatIcon />
+        <span className="label">{c.label}</span>
+        <span className="meta">{c.meta}</span>
+      </button>
+      <button
+        className={`side-star ${c.starred ? 'on' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onStar(c.id, !c.starred);
+        }}
+        type="button"
+        aria-label={c.starred ? 'Remover dos estrelados' : 'Estrelar'}
+        aria-pressed={!!c.starred}
+        title={c.starred ? 'Remover dos estrelados' : 'Estrelar'}
+      >
+        <StarIcon filled={!!c.starred} />
+      </button>
+    </div>
+  );
+}
+
+export function Sidebar({ active, conversations, onSelect, onNew, onStar }: SidebarProps) {
+  const { starred, today, past } = partition(conversations);
 
   return (
     <aside className="sidebar">
@@ -39,20 +95,20 @@ export function Sidebar({ active, conversations, onSelect, onNew }: SidebarProps
         Nova conversa
       </button>
 
+      {starred.length > 0 && (
+        <div className="side-section">
+          <div className="side-eyebrow">Estrelados</div>
+          {starred.map((c) => (
+            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
+          ))}
+        </div>
+      )}
+
       {today.length > 0 && (
         <div className="side-section">
           <div className="side-eyebrow">Hoje</div>
           {today.map((c) => (
-            <button
-              key={c.id}
-              className={`side-item ${active === c.id ? 'active' : ''}`}
-              onClick={() => onSelect(c.id)}
-              type="button"
-            >
-              <ChatIcon />
-              <span className="label">{c.label}</span>
-              <span className="meta">{c.meta}</span>
-            </button>
+            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
           ))}
         </div>
       )}
@@ -61,16 +117,7 @@ export function Sidebar({ active, conversations, onSelect, onNew }: SidebarProps
         <div className="side-section">
           <div className="side-eyebrow">Anteriores</div>
           {past.map((c) => (
-            <button
-              key={c.id}
-              className={`side-item ${active === c.id ? 'active' : ''}`}
-              onClick={() => onSelect(c.id)}
-              type="button"
-            >
-              <ChatIcon />
-              <span className="label">{c.label}</span>
-              <span className="meta">{c.meta}</span>
-            </button>
+            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
           ))}
         </div>
       )}
@@ -81,12 +128,6 @@ export function Sidebar({ active, conversations, onSelect, onNew }: SidebarProps
         className="side-section"
         style={{ borderTop: '1px solid var(--ink-200)', paddingTop: 8 }}
       >
-        <button className="side-item" type="button">
-          <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z" />
-          </svg>
-          <span className="label">Coleções</span>
-        </button>
         <button className="side-item" type="button">
           <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />

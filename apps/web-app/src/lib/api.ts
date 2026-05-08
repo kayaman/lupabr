@@ -46,6 +46,7 @@ export type ConversationListItem = {
   id: string;
   label: string;
   updatedAt: string;
+  starred?: boolean;
 };
 
 async function authedFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -91,6 +92,14 @@ export async function listConversations(): Promise<ConversationListItem[]> {
 
 export async function deleteConversation(id: string): Promise<void> {
   await authedFetch(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** NF-G-1: toggle the star flag on a conversation. */
+export async function setConversationStarred(id: string, starred: boolean): Promise<void> {
+  await authedFetch(`/conversations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ starred }),
+  });
 }
 
 /**

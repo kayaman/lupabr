@@ -17,6 +17,8 @@ export type ConversationSummary = {
   id: string;
   label: string;
   meta: string;
+  // NF-G-1: starred conversations get an "Estrelados" sidebar section.
+  starred?: boolean;
 };
 
 export type BarRow = {

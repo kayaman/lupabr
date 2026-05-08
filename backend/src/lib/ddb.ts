@@ -5,6 +5,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
 
@@ -37,6 +38,8 @@ export type StoredConversation = {
   label: string;
   createdAt: string;
   updatedAt: string;
+  // NF-G-1: optional star flag for the "Estrelados" sidebar section.
+  starred?: boolean;
 };
 
 export async function createConversation(
@@ -96,6 +99,38 @@ export async function listConversationsByUser(userSub: string): Promise<StoredCo
     }),
   );
   return (res.Items ?? []) as StoredConversation[];
+}
+
+/**
+ * NF-G-1: atomic star toggle. Sets `starred = true` or removes the attribute
+ * entirely so listings stay tidy. ConditionExpression ensures the conversation
+ * exists; otherwise the caller gets `not_found`.
+ */
+export async function setConversationStar(
+  userSub: string,
+  conversationId: string,
+  starred: boolean,
+): Promise<void> {
+  if (starred) {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
+        UpdateExpression: 'SET starred = :t',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: { ':t': true },
+      }),
+    );
+  } else {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
+        UpdateExpression: 'REMOVE starred',
+        ConditionExpression: 'attribute_exists(PK)',
+      }),
+    );
+  }
 }
 
 export async function deleteConversation(userSub: string, conversationId: string): Promise<void> {

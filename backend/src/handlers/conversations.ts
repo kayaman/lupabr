@@ -7,6 +7,7 @@ import {
   getConversation,
   listConversationsByUser,
   listMessages,
+  setConversationStar,
 } from '../lib/ddb';
 import { type ErrorCode, userFacingError } from '../lib/errors';
 import { Logger } from '../lib/log';
@@ -15,7 +16,7 @@ import { isUlid } from '../lib/validate';
 const corsHeaders = {
   'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Access-Control-Allow-Methods': 'GET, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, DELETE, PATCH, OPTIONS',
   'Content-Type': 'application/json',
 };
 
@@ -54,7 +55,12 @@ export const handler = async (
     const items = await listConversationsByUser(sub);
     return ok(
       200,
-      items.map((c) => ({ id: c.conversationId, label: c.label, updatedAt: c.updatedAt })),
+      items.map((c) => ({
+        id: c.conversationId,
+        label: c.label,
+        updatedAt: c.updatedAt,
+        ...(c.starred ? { starred: true } : {}),
+      })),
     );
   }
 
@@ -92,6 +98,29 @@ export const handler = async (
     await deleteConversation(sub, id);
     log.with({ sub }).info('conversation deleted', { conversationId: id });
     return { statusCode: 204, headers: corsHeaders, body: '' };
+  }
+
+  // NF-G-1: PATCH /conversations/:id { starred: boolean } — toggle star.
+  if (method === 'PATCH' && id) {
+    let body: unknown;
+    try {
+      body = JSON.parse(event.body ?? '{}');
+    } catch {
+      return err('validation');
+    }
+    const starred = (body as { starred?: unknown }).starred;
+    if (typeof starred !== 'boolean') return err('validation');
+
+    try {
+      await setConversationStar(sub, id, starred);
+    } catch (e) {
+      if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
+        return err('not_found');
+      }
+      throw e;
+    }
+    log.with({ sub }).info('conversation star toggled', { conversationId: id, starred });
+    return ok(200, { id, starred });
   }
 
   return err('method_not_allowed');

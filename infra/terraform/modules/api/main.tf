@@ -339,6 +339,15 @@ resource "aws_apigatewayv2_route" "conversations_delete" {
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
 }
 
+# NF-G-1: PATCH /conversations/:id { starred: boolean } — star toggle.
+resource "aws_apigatewayv2_route" "conversations_patch" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "PATCH /conversations/{id}"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
