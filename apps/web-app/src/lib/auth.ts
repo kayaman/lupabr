@@ -7,6 +7,7 @@ import {
   signInWithRedirect,
   signOut,
 } from 'aws-amplify/auth';
+import { Hub } from 'aws-amplify/utils';
 
 const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID ?? '';
 const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID ?? '';
@@ -83,4 +84,17 @@ export async function login() {
 
 export async function logout() {
   await signOut();
+}
+
+export type AuthEvent =
+  | 'signedIn'
+  | 'signedOut'
+  | 'signInWithRedirect'
+  | 'signInWithRedirect_failure'
+  | 'tokenRefresh'
+  | 'tokenRefresh_failure'
+  | 'customOAuthState';
+
+export function onAuthEvent(handler: (event: AuthEvent) => void): () => void {
+  return Hub.listen('auth', ({ payload }) => handler(payload.event as AuthEvent));
 }

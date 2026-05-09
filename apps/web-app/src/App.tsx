@@ -19,7 +19,7 @@ import {
   setConversationStarred,
   simplifyAnswer,
 } from './lib/api';
-import { getCurrentUserOrNull, login } from './lib/auth';
+import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
 import {
   type CognitoCallbackError,
   clearCallbackError,
@@ -151,8 +151,16 @@ export function App() {
 
   useEffect(() => {
     void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
-    if (callbackError) clearCallbackError();
-  }, [callbackError]);
+    clearCallbackError();
+
+    return onAuthEvent((event) => {
+      if (event === 'signInWithRedirect' || event === 'signedIn') {
+        void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+      } else if (event === 'signInWithRedirect_failure' || event === 'signedOut') {
+        setAuthed(false);
+      }
+    });
+  }, []);
 
   // V-4: dynamic <title> per route. Crawlers without JS see the index.html
   // default; users in-browser get the question reflected in the tab.
