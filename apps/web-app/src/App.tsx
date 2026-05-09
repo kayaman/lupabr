@@ -9,6 +9,7 @@ import { Header } from './components/Header';
 import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
+import { UpdateToast } from './components/UpdateToast';
 import {
   AuthExpiredError,
   QuotaExceededError,
@@ -440,6 +441,7 @@ export function App() {
           {copyToast}
         </output>
       )}
+      <UpdateToast />
       <Header />
       <PhoneVerifyGate>
         <div className="app-main">
