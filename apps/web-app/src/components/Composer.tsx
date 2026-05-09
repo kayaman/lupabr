@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSpeechRecognition } from '../lib/speech';
 
 type ComposerProps = {
   onSend: (q: string) => void;
@@ -11,6 +12,20 @@ const DRAFT_KEY = 'lupabr.composer.draft';
 export function Composer({ onSend, disabled }: ComposerProps) {
   const [val, setVal] = useState(() => sessionStorage.getItem(DRAFT_KEY) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  // NF PWA-4: voice input. Final transcript is appended (so a user can dictate
+  // multiple chunks). Interim partials are NOT mirrored to the textarea —
+  // they jitter as the recognizer revises; we'd rather only show stable text.
+  const {
+    listening,
+    start,
+    stop,
+    available: micAvailable,
+  } = useSpeechRecognition({
+    onTranscript: (text) => {
+      setVal((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+    },
+  });
 
   // V-2: restore saved draft on mount (re-auth flow); clear once consumed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally mount-only
@@ -50,6 +65,23 @@ export function Composer({ onSend, disabled }: ComposerProps) {
           onChange={autosize}
           onKeyDown={onKey}
         />
+        {micAvailable && (
+          <button
+            type="button"
+            className={`composer-mic ${listening ? 'on' : ''}`}
+            onClick={listening ? stop : start}
+            disabled={disabled}
+            aria-pressed={listening}
+            aria-label={listening ? 'Parar gravação' : 'Ditar pergunta'}
+            title={listening ? 'Parar gravação' : 'Ditar pergunta'}
+          >
+            <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </button>
+        )}
         <button
           className="send"
           onClick={send}

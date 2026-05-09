@@ -1012,6 +1012,40 @@ textarea {
 .composer .send:hover:not(:disabled) {
   background: var(--ink-700);
 }
+/* NF PWA-4: dictation toggle next to the send button. Only renders when
+   SpeechRecognition is available; pulses amarelo while listening. */
+.composer-mic {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid var(--ink-200);
+  color: var(--ink-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast)
+    var(--ease-out);
+}
+.composer-mic:hover {
+  background: var(--ink-100);
+}
+.composer-mic.on {
+  background: var(--amarelo-100);
+  border-color: var(--amarelo-500);
+  color: var(--amarelo-700);
+  animation: composer-mic-pulse 1.4s ease-in-out infinite;
+}
+@keyframes composer-mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 196, 0, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(244, 196, 0, 0);
+  }
+}
 .composer-meta {
   max-width: 720px;
   margin: 8px auto 0;

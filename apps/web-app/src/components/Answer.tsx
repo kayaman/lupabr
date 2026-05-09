@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { SharePayload } from '../lib/share';
+import { speak, speechSynthesisAvailable } from '../lib/speech';
 import type { AnswerBlock, BarRow, ComparisonAnchor, TableHeader } from '../types';
 import type { AnswerCardData } from './AnswerCardTemplate';
 import { BlockExport } from './BlockExport';
@@ -166,6 +167,7 @@ export function AnswerToolbar({
   onSimplify,
   simplified,
   simplifyBusy,
+  speakable,
 }: {
   sharePayload?: SharePayload;
   cardData?: AnswerCardData;
@@ -176,7 +178,35 @@ export function AnswerToolbar({
   onSimplify?: () => void;
   simplified?: boolean;
   simplifyBusy?: boolean;
+  /** NF PWA-4: text the "Ouvir" button should read aloud, if any. */
+  speakable?: string;
 }) {
+  // NF PWA-4: speech synthesis. Module-level state means only one answer
+  // speaks at a time across the conversation; tapping a different "Ouvir"
+  // cancels the previous via speak()'s built-in synth.cancel().
+  const [speaking, setSpeaking] = useState(false);
+  const speechAvailable = speakable && speechSynthesisAvailable();
+  // Stop on unmount so navigation doesn't leave a synth running offscreen.
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  const onSpeakToggle = () => {
+    if (speaking) {
+      window.speechSynthesis?.cancel();
+      setSpeaking(false);
+      return;
+    }
+    if (!speakable) return;
+    speak(speakable);
+    setSpeaking(true);
+    // Polling for the synth's `speaking` flag is the only cross-browser way
+    // to flip our button back when the queue empties — `onend` on the
+    // utterance fires unreliably on Chrome.
+    const t = window.setInterval(() => {
+      if (!window.speechSynthesis.speaking) {
+        setSpeaking(false);
+        window.clearInterval(t);
+      }
+    }, 250);
+  };
   return (
     <div className="answer-toolbar">
       <button
@@ -206,6 +236,23 @@ export function AnswerToolbar({
         Refazer
       </button>
       {sharePayload && <ShareButton payload={sharePayload} {...(cardData ? { cardData } : {})} />}
+      {speechAvailable && (
+        <button
+          type="button"
+          className={`tool-btn ${speaking ? 'on' : ''}`}
+          onClick={onSpeakToggle}
+          aria-pressed={speaking}
+          aria-label={speaking ? 'Parar leitura' : 'Ouvir resposta'}
+          title={speaking ? 'Parar leitura' : 'Ouvir resposta'}
+        >
+          <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          {speaking ? 'Parar' : 'Ouvir'}
+        </button>
+      )}
       {onSimplify && (
         <button
           className={`tool-btn ${simplified ? 'on' : ''}`}
@@ -286,6 +333,7 @@ export function Answer({
   onSimplify,
   simplified,
   simplifyBusy,
+  speakable,
 }: {
   children: ReactNode;
   streaming?: boolean;
@@ -302,6 +350,7 @@ export function Answer({
   onSimplify?: () => void;
   simplified?: boolean;
   simplifyBusy?: boolean;
+  speakable?: string;
 }) {
   return (
     <div className="answer">
@@ -324,6 +373,7 @@ export function Answer({
         {...(onSimplify ? { onSimplify } : {})}
         {...(simplified ? { simplified: true } : {})}
         {...(simplifyBusy ? { simplifyBusy: true } : {})}
+        {...(speakable ? { speakable } : {})}
       />
       {followUps && followUps.length > 0 && onFollowUp && (
         <div className="follow-ups" aria-label="Sugestões de continuação">
