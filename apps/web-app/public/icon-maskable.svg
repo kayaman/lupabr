@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!--
+    NF PWA-1: maskable icon. Android (Adaptive Icons) crops the outer 20% of
+    the canvas, so the logo lives inside a 60% diameter "safe zone" centered
+    on the canvas. Background is brand paper-50 so the cropped corners read
+    as "Lupa" surface, not as a transparent halo.
+  -->
+  <rect width="512" height="512" fill="#F7F9FC" />
+  <g transform="translate(106 106) scale(1.5)">
+    <circle cx="82" cy="82" r="60" fill="none" stroke="#F4C400" stroke-width="6" />
+    <circle cx="82" cy="82" r="56" fill="none" stroke="#103670" stroke-width="10" />
+    <circle cx="82" cy="82" r="14" fill="#28A05F" />
+    <rect x="118" y="118" width="62" height="14" rx="7" transform="rotate(45 118 118)" fill="#103670" />
+  </g>
+</svg>
