@@ -12,8 +12,11 @@ export default defineConfig({
     // the GeoJSON map asset (lazy, big) or any /ask responses; runtime
     // caching handles the few assets that benefit.
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // We'll surface a brand-spec update toast ourselves via
+      // `virtual:pwa-register/react`, so opt out of the auto registrar
+      // and the autoUpdate behavior. The component decides when to apply.
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icon.svg', 'icon-maskable.svg'],
       workbox: {
         // Keep the precache list tight; large lazy chunks stay runtime-cached
@@ -66,6 +69,16 @@ export default defineConfig({
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'maskable',
+          },
+        ],
+        // App shortcuts surface in the long-press menu on Android, the
+        // start-menu jump-list on Windows, and the dock right-click on macOS.
+        shortcuts: [
+          {
+            name: 'Nova conversa',
+            short_name: 'Nova',
+            url: '/?new=1',
+            description: 'Começar uma nova pergunta no Lupa.',
           },
         ],
       },

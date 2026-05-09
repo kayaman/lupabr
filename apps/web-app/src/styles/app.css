@@ -760,6 +760,69 @@ textarea {
   color: var(--amarelo-700);
 }
 
+/* NF PWA-1: update toast — fired when a new SW build is waiting to activate.
+   Brand spec: amarelo-500 left rule. Sticks bottom-right, no auto-dismiss. */
+.update-toast {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--paper-50);
+  color: var(--ink-900);
+  border: 1px solid var(--ink-200);
+  border-left: 4px solid var(--amarelo-500);
+  padding: 10px 12px 10px 14px;
+  box-shadow: var(--shadow-md);
+  font: 500 13px / 1.3 var(--font-sans);
+  max-width: 320px;
+  animation: update-toast-in 200ms ease;
+}
+@keyframes update-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.update-toast-text {
+  flex: 1;
+}
+.update-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.update-toast-primary {
+  background: var(--ink-900);
+  color: var(--paper-50);
+  border: 0;
+  padding: 6px 10px;
+  font: 600 12px / 1 var(--font-sans);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.update-toast-primary:hover {
+  background: var(--azul-700);
+}
+.update-toast-dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--ink-500);
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.update-toast-dismiss:hover {
+  color: var(--ink-900);
+}
+
 /* NF-F-3: share toast */
 .toast {
   position: fixed;
