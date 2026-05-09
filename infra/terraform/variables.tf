@@ -44,3 +44,18 @@ variable "alert_email" {
   description = "Email for AWS Budgets and operational alerts"
   default     = "m@rco.sh"
 }
+
+# IX-2: cost-allocation tags. Activate in Billing console → Cost allocation
+# tags → user-defined → check `CostCenter`, `Owner` (and `Component` after the
+# follow-up PR) to make them queryable in Cost Explorer / Budgets.
+variable "cost_center" {
+  type        = string
+  description = "Cost-allocation tag applied to every resource via default_tags"
+  default     = "engineering"
+}
+
+variable "owner" {
+  type        = string
+  description = "Cost-allocation tag identifying who is accountable"
+  default     = "marco"
+}

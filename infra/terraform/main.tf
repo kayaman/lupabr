@@ -2,9 +2,11 @@ provider "aws" {
   region = var.region
   default_tags {
     tags = {
-      Project   = var.project
-      Stage     = var.stage
-      ManagedBy = "terraform"
+      Project    = var.project
+      Stage      = var.stage
+      ManagedBy  = "terraform"
+      CostCenter = var.cost_center
+      Owner      = var.owner
     }
   }
 }
