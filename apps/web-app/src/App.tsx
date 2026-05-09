@@ -7,6 +7,7 @@ import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
 import { IosInstallHint } from './components/IosInstallHint';
+import { OfflineBanner } from './components/OfflineBanner';
 import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { PushOptIn } from './components/PushOptIn';
 import { Sidebar } from './components/Sidebar';
@@ -28,6 +29,7 @@ import {
   clearCallbackError,
   readCallbackError,
 } from './lib/auth-callback';
+import { cacheConversationList, cacheTurn, readCachedConversationList } from './lib/offline-cache';
 import { buildShareText } from './lib/share';
 import type { AnswerBlock, ChatTurn, ConversationSummary, Source } from './types';
 
@@ -195,18 +197,25 @@ export function App() {
   useEffect(() => {
     if (!authed) return;
     void listConversations()
-      .then((items) =>
-        setHistory(
-          items.map((i) => ({
-            id: i.id,
-            label: i.label,
-            meta: i.updatedAt,
-            ...(i.starred ? { starred: true } : {}),
-            ...(i.collection ? { collection: i.collection } : {}),
-          })),
-        ),
-      )
-      .catch(() => {});
+      .then((items) => {
+        const summaries: ConversationSummary[] = items.map((i) => ({
+          id: i.id,
+          label: i.label,
+          meta: i.updatedAt,
+          ...(i.starred ? { starred: true } : {}),
+          ...(i.collection ? { collection: i.collection } : {}),
+        }));
+        setHistory(summaries);
+        // NF PWA-2: cache for offline reads. Fire-and-forget; failures here
+        // never block the main load (cacheConversationList swallows IDB errors).
+        void cacheConversationList(summaries);
+      })
+      .catch(async () => {
+        // NF PWA-2: when the network call fails (offline / DNS error / CORS),
+        // fall back to whatever we cached on the last successful load.
+        const cached = await readCachedConversationList();
+        if (cached.length > 0) setHistory(cached);
+      });
   }, [authed]);
 
   // NF-G-1: optimistic star toggle. Updates UI immediately; on API failure,
@@ -289,6 +298,25 @@ export function App() {
       // V-4: deep-link the new conversation so reload / share / back-button
       // all resolve to the same view.
       navigate(`/c/${res.conversationId}`);
+      // NF PWA-2: cache the user turn + assistant turn for offline reading.
+      // Index = position within the conversation's turn array, post-update.
+      const baseIndex = convo.turns.length;
+      void cacheTurn({
+        conversationId: res.conversationId,
+        index: baseIndex,
+        role: 'user',
+        text: q,
+      });
+      void cacheTurn({
+        conversationId: res.conversationId,
+        index: baseIndex + 1,
+        role: 'assistant',
+        blocks: res.blocks,
+        sources: res.sources,
+        asOf: res.asOf,
+        ...(res.lede ? { lede: res.lede } : {}),
+        ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+      });
     } catch (e) {
       if (e instanceof AuthExpiredError) {
         sessionStorage.setItem(COMPOSER_DRAFT_KEY, q);
@@ -465,6 +493,7 @@ export function App() {
         </output>
       )}
       <UpdateToast />
+      <OfflineBanner />
       <IosInstallHint />
       {authed && <PushOptIn />}
       <Header />

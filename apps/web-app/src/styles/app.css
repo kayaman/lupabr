@@ -760,6 +760,43 @@ textarea {
   color: var(--amarelo-700);
 }
 
+/* NF PWA-2: offline banner. Sticky at the top so it doesn't compete with
+   the bottom toast / opt-in real estate. Brand: amarelo-700 ink on
+   amarelo-100 surface (matches the freshness "stale" tone — a hint, not
+   an alert). */
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--amarelo-100);
+  color: var(--amarelo-700);
+  border-bottom: 1px solid var(--amarelo-500);
+  padding: 8px 12px;
+  font: 500 12px / 1.3 var(--font-sans);
+  text-align: center;
+}
+.offline-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amarelo-700);
+  animation: offline-dot-pulse 1.6s ease-in-out infinite;
+}
+@keyframes offline-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
 /* NF PWA-5: opt-in card for browser push notifications. Same shape as the
    iOS install hint but with two action buttons (Permitir / Agora não).
    Renders only when VAPID is configured backend-side and the user is signed
