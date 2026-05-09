@@ -8,6 +8,7 @@ import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
 import { IosInstallHint } from './components/IosInstallHint';
 import { PhoneVerifyGate } from './components/PhoneVerifyGate';
+import { PushOptIn } from './components/PushOptIn';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { UpdateToast } from './components/UpdateToast';
@@ -465,6 +466,7 @@ export function App() {
       )}
       <UpdateToast />
       <IosInstallHint />
+      {authed && <PushOptIn />}
       <Header />
       <PhoneVerifyGate>
         <div className="app-main">

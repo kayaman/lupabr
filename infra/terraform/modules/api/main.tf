@@ -96,6 +96,10 @@ locals {
     PORTAL_SECRET_ID    = var.portal_secret_name
     CORS_ORIGIN         = var.cors_origin
     CLAUDE_MODEL        = var.claude_model
+    # NF PWA-5: empty until a VAPID keypair is generated. Conversations
+    # Lambda's GET /push/vapid-public-key returns 503 when this is empty,
+    # which the frontend interprets as "feature disabled".
+    VAPID_PUBLIC_KEY = var.vapid_public_key
   }
 }
 
@@ -362,6 +366,32 @@ resource "aws_apigatewayv2_route" "conversations_patch" {
 resource "aws_apigatewayv2_route" "conversations_feedback" {
   api_id             = aws_apigatewayv2_api.this.id
   route_key          = "POST /conversations/{id}/feedback"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+# NF PWA-5: push notification subscription + VAPID public key delivery.
+# All three routes hit the conversations Lambda (the user-state surface).
+resource "aws_apigatewayv2_route" "push_vapid_public_key" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET /push/vapid-public-key"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+resource "aws_apigatewayv2_route" "push_subscribe" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "POST /push/subscribe"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+resource "aws_apigatewayv2_route" "push_unsubscribe" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "DELETE /push/subscribe"
   target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
   authorization_type = "JWT"
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id

@@ -7,7 +7,9 @@ import {
   getConversation,
   listConversationsByUser,
   listMessages,
+  removePushSubscription,
   saveFeedback,
+  savePushSubscription,
   setConversationCollection,
   setConversationStar,
 } from '../lib/ddb';
@@ -177,6 +179,58 @@ export const handler = async (
     await saveFeedback({ userSub: sub, conversationId: id, turnIndex, kind });
     log.with({ sub }).info('feedback saved', { conversationId: id, turnIndex, kind });
     return ok(200, { id, turnIndex, kind });
+  }
+
+  // NF PWA-5: push subscription endpoints. The conversation Lambda is the
+  // user-state surface; we keep push state alongside stars/collections/feedback.
+  const path = event.requestContext.http.path ?? event.rawPath ?? '';
+
+  // GET /push/vapid-public-key — returns the application server's public key
+  // (or 503 if VAPID isn't configured yet, so the frontend can hide the
+  // opt-in until the backend is ready). Public key is non-secret.
+  if (method === 'GET' && path.endsWith('/push/vapid-public-key')) {
+    const key = process.env.VAPID_PUBLIC_KEY;
+    if (!key) return err('feature_unavailable');
+    return ok(200, { publicKey: key });
+  }
+
+  if (method === 'POST' && path.endsWith('/push/subscribe')) {
+    let body: unknown;
+    try {
+      body = JSON.parse(event.body ?? '{}');
+    } catch {
+      return err('validation');
+    }
+    const { endpoint, keys } = body as { endpoint?: unknown; keys?: unknown };
+    if (typeof endpoint !== 'string' || endpoint.length < 20 || endpoint.length > 1500) {
+      return err('validation');
+    }
+    if (!keys || typeof keys !== 'object') return err('validation');
+    const k = keys as { p256dh?: unknown; auth?: unknown };
+    if (typeof k.p256dh !== 'string' || typeof k.auth !== 'string') return err('validation');
+
+    await savePushSubscription({
+      userSub: sub,
+      endpoint,
+      keys: { p256dh: k.p256dh, auth: k.auth },
+      ...(event.headers?.['user-agent'] ? { userAgent: event.headers['user-agent'] } : {}),
+    });
+    log.with({ sub }).info('push subscription saved');
+    return ok(201, { ok: true });
+  }
+
+  if (method === 'DELETE' && path.endsWith('/push/subscribe')) {
+    let body: unknown;
+    try {
+      body = JSON.parse(event.body ?? '{}');
+    } catch {
+      return err('validation');
+    }
+    const { endpoint } = body as { endpoint?: unknown };
+    if (typeof endpoint !== 'string') return err('validation');
+    await removePushSubscription(sub, endpoint);
+    log.with({ sub }).info('push subscription removed');
+    return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
   return err('method_not_allowed');

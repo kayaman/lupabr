@@ -136,6 +136,26 @@ export async function postFeedback(args: {
 }
 
 /**
+ * NF PWA-5: register a Push subscription with the backend.
+ */
+export async function postPushSubscription(payload: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}): Promise<void> {
+  await authedFetch('/push/subscribe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  await authedFetch('/push/subscribe', {
+    method: 'DELETE',
+    body: JSON.stringify({ endpoint }),
+  });
+}
+
+/**
  * NF-C-3: rewrite an answer in plain language for a teenager. Same daily
  * quota cost as a normal /ask call. Returns the simplified blocks; the
  * frontend caches the result locally so the toggle is instant on retap.

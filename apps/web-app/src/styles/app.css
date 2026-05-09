@@ -760,6 +760,76 @@ textarea {
   color: var(--amarelo-700);
 }
 
+/* NF PWA-5: opt-in card for browser push notifications. Same shape as the
+   iOS install hint but with two action buttons (Permitir / Agora não).
+   Renders only when VAPID is configured backend-side and the user is signed
+   in. Hidden permanently after dismissal via localStorage. */
+.push-opt-in {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 65;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--paper-50);
+  border: 1px solid var(--ink-200);
+  border-left: 4px solid var(--azul-700);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-md);
+  font: 400 13px / 1.4 var(--font-sans);
+  color: var(--ink-800);
+  max-width: 480px;
+  margin: 0 auto;
+  animation: ios-hint-in 220ms ease;
+}
+.push-opt-in-body {
+  flex: 1;
+}
+.push-opt-in-body strong {
+  display: block;
+  font: 600 14px / 1.2 var(--font-sans);
+  color: var(--ink-900);
+  margin-bottom: 4px;
+}
+.push-opt-in-body p {
+  margin: 0;
+}
+.push-opt-in-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+.push-opt-in-primary {
+  background: var(--ink-900);
+  color: var(--paper-50);
+  border: 0;
+  padding: 6px 12px;
+  font: 600 12px / 1 var(--font-sans);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.push-opt-in-primary:hover {
+  background: var(--azul-700);
+}
+.push-opt-in-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.push-opt-in-dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--ink-500);
+  font: 500 12px / 1 var(--font-sans);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.push-opt-in-dismiss:hover {
+  color: var(--ink-900);
+}
+
 /* NF PWA-8: iOS install hint — shown once on iOS Safari since the OS has
    no install prompt API. Bottom card with the share-sheet instruction. */
 .ios-install-hint {
