@@ -18,6 +18,7 @@
     "build": "npm run build:marketing && npm run build:web-app && npm run build:backend",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "typecheck": "tsc -b apps/web-app && tsc --noEmit -p backend",
     "test": "npm run -ws --if-present test"
   },
   "devDependencies": {
