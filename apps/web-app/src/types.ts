@@ -1,5 +1,14 @@
 export type SourceKind = 'empenho' | 'contrato' | 'orgao' | 'servidor' | 'documento';
 
+export type RelatedSource = {
+  name: string;
+  url: string;
+  kind?: SourceKind;
+  id?: string;
+  valor?: string;
+  notas?: string;
+};
+
 export type Source = {
   date: string;
   name: string;
@@ -11,6 +20,8 @@ export type Source = {
   orgao?: string;
   valor?: string;
   notas?: string;
+  // NF-E-3: similar contracts/empenhos surfaced inside the drawer.
+  related?: RelatedSource[];
 };
 
 export type ConversationSummary = {
@@ -19,6 +30,8 @@ export type ConversationSummary = {
   meta: string;
   // NF-G-1: starred conversations get an "Estrelados" sidebar section.
   starred?: boolean;
+  // NF-G-1 phase 2: optional named collection bucket.
+  collection?: string;
 };
 
 export type BarRow = {
@@ -50,6 +63,10 @@ export type AnswerBlock =
     }
   | { kind: 'bar-chart'; rows: BarRow[]; accentIdx?: number }
   | { kind: 'line-chart'; rows: BarRow[]; accentIdx?: number }
+  | {
+      kind: 'map-br';
+      rows: { uf: string; value: number; formatted: string }[];
+    }
   | {
       kind: 'data-table';
       headers: TableHeader[];

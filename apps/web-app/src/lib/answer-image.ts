@@ -1,7 +1,10 @@
-import html2canvas from 'html2canvas-pro';
-
 /**
- * NF-F-1: capture a hidden DOM element into a 1080×1080 PNG Blob.
+ * NF-F-1 / NF-F-2: capture a DOM element into a PNG Blob.
+ *
+ * html2canvas-pro is ~140 KB of JS and is only needed on share / per-block
+ * export click. We dynamic-import it so it lands in a separate chunk that
+ * the browser only fetches when the user actually triggers a capture —
+ * keeps the initial load lean.
  *
  * Waits for fonts to be ready before capture so Fraunces / Inter render
  * correctly. Returns null if the browser can't satisfy the request.
@@ -13,6 +16,7 @@ export async function captureAnswerImage(node: HTMLElement | null): Promise<Blob
       // biome-ignore lint/suspicious/noExplicitAny: FontFaceSet typing is sparse
       await (document as any).fonts.ready;
     }
+    const { default: html2canvas } = await import('html2canvas-pro');
     const canvas = await html2canvas(node, {
       backgroundColor: '#F7F9FC', // paper-50
       scale: 2, // 2× = sharper for retina

@@ -40,6 +40,8 @@ export type StoredConversation = {
   updatedAt: string;
   // NF-G-1: optional star flag for the "Estrelados" sidebar section.
   starred?: boolean;
+  // NF-G-1 phase 2: optional named collection bucket.
+  collection?: string;
 };
 
 export async function createConversation(
@@ -166,6 +168,40 @@ export async function setConversationStar(
         Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
         UpdateExpression: 'REMOVE starred',
         ConditionExpression: 'attribute_exists(PK)',
+      }),
+    );
+  }
+}
+
+/**
+ * NF-G-1 phase 2: atomic collection assignment. Pass a name to bucket the
+ * conversation into a named collection; pass null to remove it. Same
+ * attribute_exists guard as setConversationStar.
+ */
+export async function setConversationCollection(
+  userSub: string,
+  conversationId: string,
+  collection: string | null,
+): Promise<void> {
+  if (collection) {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
+        UpdateExpression: 'SET #c = :v',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeNames: { '#c': 'collection' },
+        ExpressionAttributeValues: { ':v': collection },
+      }),
+    );
+  } else {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
+        UpdateExpression: 'REMOVE #c',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeNames: { '#c': 'collection' },
       }),
     );
   }

@@ -49,6 +49,7 @@ export type ConversationListItem = {
   label: string;
   updatedAt: string;
   starred?: boolean;
+  collection?: string;
 };
 
 async function authedFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -105,6 +106,21 @@ export async function setConversationStarred(id: string, starred: boolean): Prom
 }
 
 /**
+ * NF-G-1 phase 2: assign a conversation to a named collection bucket, or
+ * pass null to remove it from any bucket. The backend validates the name
+ * shape (1–40 chars after trim).
+ */
+export async function setConversationCollection(
+  id: string,
+  collection: string | null,
+): Promise<void> {
+  await authedFetch(`/conversations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ collection }),
+  });
+}
+
+/**
  * NF-F-2: persist thumbs feedback for a specific assistant turn.
  * `kind: null` removes the previous vote (toggle-off).
  */
@@ -117,6 +133,36 @@ export async function postFeedback(args: {
     method: 'POST',
     body: JSON.stringify({ turnIndex: args.turnIndex, kind: args.kind }),
   });
+}
+
+/**
+ * NF-C-3: rewrite an answer in plain language for a teenager. Same daily
+ * quota cost as a normal /ask call. Returns the simplified blocks; the
+ * frontend caches the result locally so the toggle is instant on retap.
+ */
+export type SimplifyResponse = {
+  blocks: AnswerBlock[];
+  sources: Source[];
+  followUps?: string[];
+  lede?: string;
+};
+
+export async function simplifyAnswer(input: {
+  blocks: AnswerBlock[];
+  sources: Source[];
+  followUps?: string[];
+  lede?: string;
+}): Promise<SimplifyResponse> {
+  const res = await authedFetch('/ask/simplify', {
+    method: 'POST',
+    body: JSON.stringify({
+      blocks: input.blocks,
+      sources: input.sources,
+      ...(input.followUps ? { follow_ups: input.followUps } : {}),
+      ...(input.lede ? { lede: input.lede } : {}),
+    }),
+  });
+  return (await res.json()) as SimplifyResponse;
 }
 
 /**

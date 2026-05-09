@@ -2,7 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
-import { buildHistoryFromStored, runChat } from '../lib/claude';
+import { buildHistoryFromStored, runChat, runSimplify } from '../lib/claude';
 import {
   appendMessage,
   createConversation,
@@ -83,6 +83,14 @@ export const handler = async (
     return err('phone_not_verified');
   }
   const requestLog = log.with({ sub });
+
+  // NF-C-3: /ask/simplify path — re-prompts Claude to rewrite an existing
+  // answer in plain language. Different body shape than /ask, so dispatch
+  // before validating the question.
+  const path = event.requestContext.http.path ?? event.rawPath ?? '';
+  if (path.endsWith('/simplify')) {
+    return await handleSimplify(event, sub, requestLog);
+  }
 
   let body: { conversationId?: string; question?: string };
   try {
@@ -203,3 +211,65 @@ export const handler = async (
 
   return ok(responseBody);
 };
+
+// NF-C-3: /ask/simplify — rewrite an existing answer in plain language.
+// Counts against the same daily quota since it triggers a real LLM call.
+async function handleSimplify(
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  sub: string,
+  log: Logger,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  let body: {
+    blocks?: unknown;
+    sources?: unknown;
+    follow_ups?: unknown;
+    lede?: unknown;
+  };
+  try {
+    body = JSON.parse(event.body ?? '{}');
+  } catch {
+    return err('validation');
+  }
+  if (!Array.isArray(body.blocks) || !Array.isArray(body.sources)) {
+    return err('validation');
+  }
+
+  // III-1: same per-user daily quota as /ask.
+  try {
+    await incrementUserQuota(sub, dailyLimitFor(sub));
+  } catch (e) {
+    if (e instanceof QuotaExceededError) {
+      return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
+    }
+    log.error('quota increment failed (simplify)', { error: e });
+    return err('internal');
+  }
+
+  await bootstrap();
+  const { anthropicApiKey } = await getApiKeys();
+
+  try {
+    const result = await runSimplify({
+      apiKey: anthropicApiKey,
+      original: {
+        // biome-ignore lint/suspicious/noExplicitAny: payload re-validated by Zod inside runSimplify
+        blocks: body.blocks as any,
+        // biome-ignore lint/suspicious/noExplicitAny: same — Zod is the source of truth
+        sources: body.sources as any,
+        ...(Array.isArray(body.follow_ups) ? { follow_ups: body.follow_ups as string[] } : {}),
+        ...(typeof body.lede === 'string' ? { lede: body.lede } : {}),
+      },
+      logger: log,
+    });
+    log.info('simplify ok', { blocks: result.answer.blocks.length });
+    return ok({
+      blocks: result.answer.blocks,
+      sources: result.answer.sources,
+      followUps: result.followUps,
+      ...(result.answer.lede ? { lede: result.answer.lede } : {}),
+    });
+  } catch (e) {
+    log.error('simplify failed', { error: classifyError(e) });
+    return err('internal');
+  }
+}

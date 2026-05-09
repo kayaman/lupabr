@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Answer, renderBlock } from './components/Answer';
 import { AuthErrorCard } from './components/AuthErrorCard';
 import { AuthExpiredModal } from './components/AuthExpiredModal';
@@ -14,7 +15,9 @@ import {
   ask,
   listConversations,
   postFeedback,
+  setConversationCollection,
   setConversationStarred,
+  simplifyAnswer,
 } from './lib/api';
 import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
 import {
@@ -100,9 +103,9 @@ const SAMPLE_BLOCKS: AnswerBlock[] = [
 
 const SAMPLE_HISTORY: ConversationSummary[] = [
   { id: 'c1', label: 'Diárias do Min. da Saúde em 2024', meta: 'agora', starred: true },
-  { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h' },
+  { id: 'c2', label: 'Contratos acima de R$ 10 mi · Defesa', meta: '2h', collection: 'Defesa' },
   { id: 'c3', label: 'Servidores ativos por órgão', meta: 'ontem' },
-  { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias' },
+  { id: 'c4', label: 'Execução do Bolsa Família 2023', meta: '3 dias', collection: 'Educação' },
   { id: 'c5', label: 'Emendas parlamentares 2024', meta: '1 sem' },
   { id: 'c6', label: 'Auxílio-saúde de servidores', meta: '2 sem' },
 ];
@@ -136,7 +139,7 @@ const SAMPLE: ConversationState = {
 
 export function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
-  const [activeId, setActiveId] = useState<string | null>('c1');
+  const navigate = useNavigate();
   const [convo, setConvo] = useState<ConversationState>(SAMPLE);
   const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
   const [pending, setPending] = useState(false);
@@ -159,6 +162,12 @@ export function App() {
     });
   }, []);
 
+  // V-4: dynamic <title> per route. Crawlers without JS see the index.html
+  // default; users in-browser get the question reflected in the tab.
+  useEffect(() => {
+    document.title = convo.question ? `${convo.question} · Lupa Brasil` : 'Lupa Brasil — Web App';
+  }, [convo.question]);
+
   useEffect(() => {
     if (!authed) return;
     void listConversations()
@@ -169,6 +178,7 @@ export function App() {
             label: i.label,
             meta: i.updatedAt,
             ...(i.starred ? { starred: true } : {}),
+            ...(i.collection ? { collection: i.collection } : {}),
           })),
         ),
       )
@@ -195,6 +205,26 @@ export function App() {
         setError(
           e instanceof Error ? e.message : 'Não foi possível atualizar o estado do estrelado.',
         );
+    });
+  };
+
+  // NF-G-1 phase 2: optimistic collection assignment with revert-on-failure.
+  const applyCollection = (id: string, value: string | null) =>
+    setHistory((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const { collection: _omit, ...rest } = c;
+        return value ? { ...rest, collection: value } : rest;
+      }),
+    );
+
+  const handleCollection = (id: string, collection: string | null) => {
+    const previous = history.find((c) => c.id === id)?.collection ?? null;
+    applyCollection(id, collection);
+    void setConversationCollection(id, collection).catch((e) => {
+      applyCollection(id, previous);
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      else setError(e instanceof Error ? e.message : 'Não foi possível salvar a coleção.');
     });
   };
 
@@ -232,7 +262,9 @@ export function App() {
         sources: res.sources,
         asOf: res.asOf,
       });
-      setActiveId(res.conversationId);
+      // V-4: deep-link the new conversation so reload / share / back-button
+      // all resolve to the same view.
+      navigate(`/c/${res.conversationId}`);
     } catch (e) {
       if (e instanceof AuthExpiredError) {
         sessionStorage.setItem(COMPOSER_DRAFT_KEY, q);
@@ -253,8 +285,8 @@ export function App() {
 
   const handleNew = () => {
     setConvo(EMPTY);
-    setActiveId(null);
     setError(null);
+    navigate('/');
   };
 
   // NF wave 3: render an assistant turn's blocks back to plain text for
@@ -284,8 +316,60 @@ export function App() {
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [feedbackByTurn, setFeedbackByTurn] = useState<Record<number, 'up' | 'down'>>({});
 
-  const handleCopyTurn = async (blocks: AnswerBlock[]) => {
-    const text = blocksToPlain(blocks);
+  // NF-C-3: per-turn cache for simplified versions of answers. Map index →
+  // { blocks, lede }. Toggle just flips a flag rather than re-fetching.
+  type SimplifiedTurn = { blocks: AnswerBlock[]; lede?: string };
+  const [simplifiedByTurn, setSimplifiedByTurn] = useState<Record<number, SimplifiedTurn>>({});
+  const [simplifiedActive, setSimplifiedActive] = useState<Record<number, boolean>>({});
+  const [simplifyBusyTurn, setSimplifyBusyTurn] = useState<number | null>(null);
+
+  const handleSimplify = async (turnIndex: number) => {
+    const turn = convo.turns[turnIndex];
+    if (!turn || turn.role !== 'assistant') return;
+    // Toggle off if a simplified version is already active.
+    if (simplifiedActive[turnIndex]) {
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: false }));
+      return;
+    }
+    // Toggle on if cached.
+    if (simplifiedByTurn[turnIndex]) {
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: true }));
+      return;
+    }
+    // First request — call API and cache.
+    setSimplifyBusyTurn(turnIndex);
+    try {
+      const res = await simplifyAnswer({
+        blocks: turn.blocks,
+        sources: convo.sources,
+        ...(turn.followUps ? { followUps: turn.followUps } : {}),
+        ...(turn.lede ? { lede: turn.lede } : {}),
+      });
+      setSimplifiedByTurn((prev) => ({
+        ...prev,
+        [turnIndex]: {
+          blocks: res.blocks,
+          ...(res.lede ? { lede: res.lede } : {}),
+        },
+      }));
+      setSimplifiedActive((prev) => ({ ...prev, [turnIndex]: true }));
+    } catch (e) {
+      if (e instanceof AuthExpiredError) setAuthExpired(true);
+      else if (e instanceof QuotaExceededError) {
+        setError(e.serverMessage || 'Você atingiu o limite diário de perguntas.');
+      } else {
+        setError(e instanceof Error ? e.message : 'Não foi possível simplificar a resposta.');
+      }
+    } finally {
+      setSimplifyBusyTurn(null);
+    }
+  };
+
+  const handleCopyTurn = async (blocks: AnswerBlock[], lede?: string) => {
+    const body = blocksToPlain(blocks);
+    // NF-A-3 polish: prepend the "Por que isso importa" lede above the body
+    // so the clipboard payload leads with the citizen-grade framing.
+    const text = lede ? `${lede}\n\n${body}` : body;
     try {
       await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.com`);
       setCopyToast('Resposta copiada.');
@@ -360,11 +444,10 @@ export function App() {
       <PhoneVerifyGate>
         <div className="app-main">
           <Sidebar
-            active={activeId}
             conversations={history}
-            onSelect={setActiveId}
             onNew={handleNew}
             onStar={handleStar}
+            onCollection={handleCollection}
           />
           <main className="convo">
             {showEmpty ? (
@@ -397,12 +480,25 @@ export function App() {
                           streaming={!!turn.streaming}
                           asOf={convo.asOf}
                           {...(turn.followUps ? { followUps: turn.followUps } : {})}
-                          {...(turn.lede ? { lede: turn.lede } : {})}
+                          {...(() => {
+                            const active = simplifiedActive[i] && simplifiedByTurn[i];
+                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                            return lede ? { lede } : {};
+                          })()}
                           onFollowUp={handleSend}
-                          onCopy={() => handleCopyTurn(turn.blocks)}
+                          onCopy={() => {
+                            const active = simplifiedActive[i] && simplifiedByTurn[i];
+                            handleCopyTurn(
+                              active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
+                              active ? simplifiedByTurn[i]?.lede : turn.lede,
+                            );
+                          }}
                           onRetry={handleRetry}
                           onFeedback={(k) => handleFeedback(i, k)}
                           {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
+                          onSimplify={() => handleSimplify(i)}
+                          {...(simplifiedActive[i] ? { simplified: true } : {})}
+                          {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
                           sharePayload={(() => {
                             const lead = turn.blocks.find((b) => b.kind === 'lead');
                             const callout = turn.blocks.find((b) => b.kind === 'callout');
@@ -430,8 +526,14 @@ export function App() {
                             };
                           })()}
                         >
-                          {turn.blocks.map((b, j) =>
-                            renderBlock(b, j, topicSlug ? { topicSlug } : undefined),
+                          {(simplifiedActive[i] && simplifiedByTurn[i]
+                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                            : turn.blocks
+                          ).map((b, j) =>
+                            renderBlock(b, j, {
+                              ...(topicSlug ? { topicSlug } : {}),
+                              onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
+                            }),
                           )}
                         </Answer>
                       </div>
@@ -460,7 +562,11 @@ export function App() {
             )}
             <Composer onSend={handleSend} disabled={pending} />
           </main>
-          <Sources sources={convo.sources} />
+          <Sources
+            sources={convo.sources}
+            {...(convo.question ? { onRefresh: handleRetry } : {})}
+            {...(pending ? { refreshing: true } : {})}
+          />
         </div>
       </PhoneVerifyGate>
     </div>

@@ -1,29 +1,51 @@
+import { NavLink } from 'react-router-dom';
 import type { ConversationSummary } from '../types';
 
 type SidebarProps = {
-  active: string | null;
   conversations: ConversationSummary[];
-  onSelect: (id: string) => void;
   onNew: () => void;
   onStar: (id: string, starred: boolean) => void;
+  onCollection: (id: string, collection: string | null) => void;
 };
 
 const TODAY_CUTOFF_HOURS = 24;
 
-function partition(conversations: ConversationSummary[]) {
+type Buckets = {
+  starred: ConversationSummary[];
+  collections: { name: string; items: ConversationSummary[] }[];
+  today: ConversationSummary[];
+  past: ConversationSummary[];
+};
+
+function partition(conversations: ConversationSummary[]): Buckets {
   const starred: ConversationSummary[] = [];
   const today: ConversationSummary[] = [];
   const past: ConversationSummary[] = [];
+  // Insertion-ordered map so older collection names stay together at the top.
+  const colls = new Map<string, ConversationSummary[]>();
   for (const c of conversations) {
     if (c.starred) {
       starred.push(c);
+      continue;
+    }
+    if (c.collection) {
+      const arr = colls.get(c.collection) ?? [];
+      arr.push(c);
+      colls.set(c.collection, arr);
       continue;
     }
     const recent = /^(agora|\d+\s*(min|h))$/i.test(c.meta);
     (recent ? today : past).push(c);
   }
   void TODAY_CUTOFF_HOURS;
-  return { starred, today, past };
+  return {
+    starred,
+    collections: Array.from(colls.entries())
+      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+      .map(([name, items]) => ({ name, items })),
+    today,
+    past,
+  };
 }
 
 const ChatIcon = () => (
@@ -43,27 +65,61 @@ const StarIcon = ({ filled }: { filled: boolean }) => (
   </svg>
 );
 
+const FolderIcon = ({ filled }: { filled: boolean }) => (
+  <svg
+    className="lu lu-sm"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    fill={filled ? 'currentColor' : 'none'}
+  >
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
 function Row({
   c,
-  active,
-  onSelect,
   onStar,
+  onCollection,
 }: {
   c: ConversationSummary;
-  active: boolean;
-  onSelect: (id: string) => void;
   onStar: (id: string, starred: boolean) => void;
+  onCollection: (id: string, collection: string | null) => void;
 }) {
+  // NF-G-1 phase 2: window.prompt() keeps the v2 UX simple. Empty/cancel
+  // removes the conversation from any collection. Real popover picker
+  // can replace this once we see real usage.
+  const promptCollection = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = window.prompt(
+      c.collection
+        ? `Mover "${c.label}" para qual coleção? (deixe em branco para remover)`
+        : `Salvar "${c.label}" em qual coleção?`,
+      c.collection ?? '',
+    );
+    if (next === null) return;
+    const trimmed = next.trim();
+    onCollection(c.id, trimmed.length > 0 ? trimmed : null);
+  };
+
   return (
-    <div className={`side-item-row ${active ? 'active' : ''}`}>
-      <button
-        className={`side-item ${active ? 'active' : ''}`}
-        onClick={() => onSelect(c.id)}
-        type="button"
+    <div className="side-item-row">
+      <NavLink
+        to={`/c/${c.id}`}
+        className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}
       >
         <ChatIcon />
         <span className="label">{c.label}</span>
         <span className="meta">{c.meta}</span>
+      </NavLink>
+      <button
+        className={`side-folder ${c.collection ? 'on' : ''}`}
+        onClick={promptCollection}
+        type="button"
+        aria-label={c.collection ? `Em coleção "${c.collection}"` : 'Salvar em coleção'}
+        aria-pressed={!!c.collection}
+        title={c.collection ? `Coleção: ${c.collection}` : 'Salvar em coleção'}
+      >
+        <FolderIcon filled={!!c.collection} />
       </button>
       <button
         className={`side-star ${c.starred ? 'on' : ''}`}
@@ -82,8 +138,8 @@ function Row({
   );
 }
 
-export function Sidebar({ active, conversations, onSelect, onNew, onStar }: SidebarProps) {
-  const { starred, today, past } = partition(conversations);
+export function Sidebar({ conversations, onNew, onStar, onCollection }: SidebarProps) {
+  const { starred, collections, today, past } = partition(conversations);
 
   return (
     <aside className="sidebar">
@@ -99,16 +155,25 @@ export function Sidebar({ active, conversations, onSelect, onNew, onStar }: Side
         <div className="side-section">
           <div className="side-eyebrow">Estrelados</div>
           {starred.map((c) => (
-            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}
+
+      {collections.map((bucket) => (
+        <div className="side-section" key={`coll-${bucket.name}`}>
+          <div className="side-eyebrow">{bucket.name}</div>
+          {bucket.items.map((c) => (
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
+          ))}
+        </div>
+      ))}
 
       {today.length > 0 && (
         <div className="side-section">
           <div className="side-eyebrow">Hoje</div>
           {today.map((c) => (
-            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}
@@ -117,7 +182,7 @@ export function Sidebar({ active, conversations, onSelect, onNew, onStar }: Side
         <div className="side-section">
           <div className="side-eyebrow">Anteriores</div>
           {past.map((c) => (
-            <Row key={c.id} c={c} active={active === c.id} onSelect={onSelect} onStar={onStar} />
+            <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
           ))}
         </div>
       )}

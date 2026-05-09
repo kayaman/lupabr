@@ -41,12 +41,25 @@ export type AnswerBlock =
       rows: BarRow[];
     }
   | {
+      kind: 'map-br';
+      rows: { uf: string; value: number; formatted: string }[];
+    }
+  | {
       kind: 'data-table';
       headers: { label: string; num?: boolean }[];
       rows: string[][];
     };
 
 export type SourceKind = 'empenho' | 'contrato' | 'orgao' | 'servidor' | 'documento';
+
+export type RelatedSource = {
+  name: string;
+  url: string;
+  kind?: SourceKind;
+  id?: string;
+  valor?: string;
+  notas?: string;
+};
 
 export type Source = {
   date: string;
@@ -58,6 +71,8 @@ export type Source = {
   orgao?: string;
   valor?: string;
   notas?: string;
+  // NF-E-3: similar contracts/empenhos surfaced inside the drawer.
+  related?: RelatedSource[];
 };
 
 export type FinalAnswer = {
@@ -197,6 +212,30 @@ export const TOOLS: Anthropic.Tool[] = [
               notas: {
                 type: 'string',
                 description: 'Contexto adicional curto (até 280 chars). Não opinar.',
+              },
+              related: {
+                type: 'array',
+                description:
+                  'NF-E-3: até 3 itens semelhantes (mesmo CNPJ ou objeto similar) vindos das tool results desta resposta. Não inventar.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    url: { type: 'string' },
+                    kind: {
+                      type: 'string',
+                      enum: ['empenho', 'contrato', 'orgao', 'servidor', 'documento'],
+                    },
+                    id: { type: 'string' },
+                    valor: { type: 'string' },
+                    notas: {
+                      type: 'string',
+                      description:
+                        'Por que é relacionado (até 80 chars): "mesmo fornecedor", "mesmo objeto", etc.',
+                    },
+                  },
+                  required: ['name', 'url'],
+                },
               },
             },
             required: ['date', 'name', 'url'],

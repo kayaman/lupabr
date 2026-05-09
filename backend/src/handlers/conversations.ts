@@ -8,6 +8,7 @@ import {
   listConversationsByUser,
   listMessages,
   saveFeedback,
+  setConversationCollection,
   setConversationStar,
 } from '../lib/ddb';
 import { type ErrorCode, userFacingError } from '../lib/errors';
@@ -61,6 +62,7 @@ export const handler = async (
         label: c.label,
         updatedAt: c.updatedAt,
         ...(c.starred ? { starred: true } : {}),
+        ...(c.collection ? { collection: c.collection } : {}),
       })),
     );
   }
@@ -101,27 +103,53 @@ export const handler = async (
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
-  // NF-G-1: PATCH /conversations/:id { starred: boolean } — toggle star.
+  // NF-G-1: PATCH /conversations/:id { starred?, collection? } — bucketing
+  // primitives. `starred: boolean` toggles the star flag. `collection: string`
+  // assigns to a named bucket; `collection: null` removes from any bucket.
+  // Either or both can be present in the same request.
   if (method === 'PATCH' && id) {
-    let body: unknown;
+    let body: { starred?: unknown; collection?: unknown };
     try {
       body = JSON.parse(event.body ?? '{}');
     } catch {
       return err('validation');
     }
-    const starred = (body as { starred?: unknown }).starred;
-    if (typeof starred !== 'boolean') return err('validation');
+    const { starred, collection } = body;
+    const hasStar = starred !== undefined;
+    const hasColl = collection !== undefined;
+    if (!hasStar && !hasColl) return err('validation');
+    if (hasStar && typeof starred !== 'boolean') return err('validation');
+    if (hasColl && collection !== null && typeof collection !== 'string') {
+      return err('validation');
+    }
+    if (typeof collection === 'string') {
+      const trimmed = collection.trim();
+      if (trimmed.length === 0 || trimmed.length > 40) return err('validation');
+    }
 
     try {
-      await setConversationStar(sub, id, starred);
+      if (hasStar) await setConversationStar(sub, id, starred as boolean);
+      if (hasColl) {
+        const value =
+          typeof collection === 'string' && collection.trim().length > 0 ? collection.trim() : null;
+        await setConversationCollection(sub, id, value);
+      }
     } catch (e) {
       if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
         return err('not_found');
       }
       throw e;
     }
-    log.with({ sub }).info('conversation star toggled', { conversationId: id, starred });
-    return ok(200, { id, starred });
+    log.with({ sub }).info('conversation patched', {
+      conversationId: id,
+      ...(hasStar ? { starred } : {}),
+      ...(hasColl ? { collection } : {}),
+    });
+    return ok(200, {
+      id,
+      ...(hasStar ? { starred: starred as boolean } : {}),
+      ...(hasColl ? { collection } : {}),
+    });
   }
 
   // NF-F-2: POST /conversations/:id/feedback { turnIndex: number, kind: 'up'|'down'|null }

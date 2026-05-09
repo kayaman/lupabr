@@ -178,6 +178,7 @@ textarea {
   border: 0;
   background: transparent;
   text-align: left;
+  text-decoration: none;
   width: 100%;
   transition: background var(--duration-fast) var(--ease-out);
 }
@@ -210,11 +211,11 @@ textarea {
 }
 .side-item-row .side-item {
   flex: 1;
-  padding-right: 36px; /* leave space for the star */
+  padding-right: 64px; /* leave space for both folder + star */
 }
-.side-star {
+.side-star,
+.side-folder {
   position: absolute;
-  right: 6px;
   top: 50%;
   transform: translateY(-50%);
   width: 26px;
@@ -230,20 +231,37 @@ textarea {
   transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast)
     var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
+.side-star {
+  right: 6px;
+}
+.side-folder {
+  right: 36px;
+}
 .side-item-row:hover .side-star,
+.side-item-row:hover .side-folder,
 .side-star.on,
-.side-star:focus-visible {
+.side-folder.on,
+.side-star:focus-visible,
+.side-folder:focus-visible {
   opacity: 1;
 }
 .side-star.on {
   color: var(--amarelo-500);
 }
-.side-star:hover {
-  background: var(--ink-100);
-  color: var(--amarelo-700);
+.side-folder.on {
+  color: var(--verde-700);
 }
+.side-star:hover,
+.side-folder:hover {
+  background: var(--ink-100);
+}
+.side-star:hover,
 .side-star.on:hover {
   color: var(--amarelo-700);
+}
+.side-folder:hover,
+.side-folder.on:hover {
+  color: var(--verde-700);
 }
 
 .convo {
@@ -391,6 +409,43 @@ textarea {
   content: " ·";
   margin-left: 8px;
   color: var(--ink-500);
+}
+
+/* NF-B-2: tile-map choropleth of Brazilian states. */
+.map-br {
+  display: flex;
+  justify-content: center;
+}
+.map-br-svg {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+}
+.map-br-cell.interactive {
+  cursor: pointer;
+}
+.map-br-cell.interactive:hover rect {
+  filter: brightness(1.05);
+}
+.map-br-cell.interactive:focus-visible rect {
+  stroke: var(--amarelo-500);
+  stroke-width: 3;
+}
+.map-br-skeleton {
+  width: 100%;
+  max-width: 480px;
+  height: 220px;
+  margin: 0 auto;
+  background: var(--paper-100);
+  border-radius: 4px;
+}
+.map-br-fallback {
+  text-align: center;
+  font: 500 13px / 1.4 var(--font-sans);
+  color: var(--ink-500);
+  padding: 24px;
+  background: var(--paper-100);
+  border-radius: 4px;
 }
 
 /* NF-B-1: line-chart for time-series */
@@ -929,6 +984,28 @@ textarea {
   font: 500 11px / 1 var(--font-mono);
   color: var(--ink-400);
 }
+/* NF-E-2 phase 2: "Atualizar" affordance shown only when any source is stale.
+   Single button at the top of the sources rail; reuses Refazer plumbing. */
+.sources-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--amarelo-100);
+  color: var(--amarelo-700);
+  border: 1px dashed var(--amarelo-500);
+  font: 600 12px / 1.2 var(--font-sans);
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.sources-refresh:hover {
+  background: var(--amarelo-200);
+}
+.sources-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .source {
   background: var(--paper-50);
   border: 1px solid var(--ink-300);
@@ -1114,6 +1191,71 @@ textarea {
 .source-drawer-cta:hover {
   background: var(--azul-700);
 }
+/* NF-E-3: related contracts/empenhos inside the citation drawer. */
+.source-drawer-related {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ink-200);
+}
+.source-drawer-related-eyebrow {
+  font: 600 10px / 1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin: 0 0 4px;
+}
+.source-drawer-related-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ink-200);
+  border-left: 2px solid var(--amarelo-500);
+  background: var(--paper-50);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast)
+    var(--ease-out);
+}
+.source-drawer-related-item:hover,
+.source-drawer-related-item:focus-visible {
+  border-color: var(--amarelo-700);
+  background: var(--paper-100);
+  outline: none;
+}
+.related-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.related-kind {
+  font: 600 9px / 1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--verde-700);
+  background: var(--verde-100);
+  padding: 3px 6px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.related-name {
+  font: 500 13px / 1.3 var(--font-serif);
+  color: var(--ink-900);
+}
+.related-meta {
+  display: flex;
+  gap: 12px;
+  font: 400 12px / 1.3 var(--font-mono);
+  color: var(--ink-500);
+}
+.related-valor {
+  color: var(--ink-700);
+  font-feature-settings: "tnum" 1;
+}
+
 .source-drawer-disclaimer {
   margin-top: auto;
   font: 400 11px / 1.4 var(--font-sans);
