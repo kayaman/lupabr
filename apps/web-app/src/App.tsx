@@ -6,6 +6,7 @@ import { AuthExpiredModal } from './components/AuthExpiredModal';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
+import { IosInstallHint } from './components/IosInstallHint';
 import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
@@ -463,6 +464,7 @@ export function App() {
         </output>
       )}
       <UpdateToast />
+      <IosInstallHint />
       <Header />
       <PhoneVerifyGate>
         <div className="app-main">

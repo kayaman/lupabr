@@ -1,0 +1,11 @@
+[
+  {
+    "_comment": "NF PWA-8: Digital Asset Links for Trusted Web Activity. The sha256_cert_fingerprints array MUST be populated with the SHA-256 fingerprint of the keystore that signs the Play Store AAB before the TWA goes live; until then, the array is empty (Chrome will fall back to showing the URL bar inside the TWA, which is the correct safe default for an unsigned build). Generate the fingerprint after `bubblewrap init` with: keytool -list -v -keystore android.keystore -alias android | grep SHA256",
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.lupabr.app",
+      "sha256_cert_fingerprints": []
+    }
+  }
+]

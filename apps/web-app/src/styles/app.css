@@ -760,6 +760,69 @@ textarea {
   color: var(--amarelo-700);
 }
 
+/* NF PWA-8: iOS install hint — shown once on iOS Safari since the OS has
+   no install prompt API. Bottom card with the share-sheet instruction. */
+.ios-install-hint {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 65;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--paper-50);
+  border: 1px solid var(--ink-200);
+  border-left: 4px solid var(--verde-500);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-md);
+  font: 400 13px / 1.4 var(--font-sans);
+  color: var(--ink-800);
+  max-width: 480px;
+  margin: 0 auto;
+  animation: ios-hint-in 220ms ease;
+}
+@keyframes ios-hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.ios-install-hint-body {
+  flex: 1;
+}
+.ios-install-hint-body strong {
+  display: block;
+  font: 600 14px / 1.2 var(--font-sans);
+  color: var(--ink-900);
+  margin-bottom: 4px;
+}
+.ios-install-hint-body p {
+  margin: 0;
+}
+.ios-share-icon {
+  display: inline-block;
+  font-size: 16px;
+  line-height: 1;
+  vertical-align: middle;
+}
+.ios-install-hint-dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--ink-500);
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.ios-install-hint-dismiss:hover {
+  color: var(--ink-900);
+}
+
 /* NF PWA-1: update toast — fired when a new SW build is waiting to activate.
    Brand spec: amarelo-500 left rule. Sticks bottom-right, no auto-dismiss. */
 .update-toast {
