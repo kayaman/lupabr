@@ -14,3 +14,14 @@ variable "portal_secret_arn" { type = string }
 variable "portal_secret_name" { type = string }
 variable "claude_model" { type = string }
 variable "lambda_artifacts_path" { type = string }
+
+# NF PWA-5: VAPID public key for the conversations Lambda. The matching
+# private key lives in Secrets Manager and is used by the (future) push
+# sender. Public key is non-secret and shipped to the browser at
+# GET /push/vapid-public-key. Defaults empty so the feature stays disabled
+# until a key is generated:
+#   web-push generate-vapid-keys
+variable "vapid_public_key" {
+  type    = string
+  default = ""
+}

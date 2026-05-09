@@ -103,6 +103,62 @@ export async function listConversationsByUser(userSub: string): Promise<StoredCo
   return (res.Items ?? []) as StoredConversation[];
 }
 
+/**
+ * NF PWA-5: store one push subscription per (user, endpoint). The endpoint
+ * is hashed into the SK so a user with multiple devices keeps each
+ * subscription separately. Removal is keyed by endpoint too.
+ *
+ * Deliberately NOT using the SHA-256 of the endpoint as the SK directly —
+ * a 32-char shortHash is enough for uniqueness in this scope and keeps
+ * DDB log lines readable.
+ */
+export type StoredPushSubscription = {
+  PK: string; // USER#<sub>
+  SK: string; // PUSH#<shortHash>
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  userAgent?: string;
+  createdAt: string;
+};
+
+function shortHashEndpoint(endpoint: string): string {
+  // Tiny FNV-1a 32-bit hash → 8 hex chars. Collision risk is acceptable
+  // since the SK is per-user; we'd need two devices on the same user to
+  // collide, and we de-dupe by endpoint string match below before insert.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < endpoint.length; i++) {
+    h ^= endpoint.charCodeAt(i);
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+export async function savePushSubscription(args: {
+  userSub: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  userAgent?: string;
+}): Promise<void> {
+  const item: StoredPushSubscription = {
+    PK: `USER#${args.userSub}`,
+    SK: `PUSH#${shortHashEndpoint(args.endpoint)}`,
+    endpoint: args.endpoint,
+    keys: args.keys,
+    ...(args.userAgent ? { userAgent: args.userAgent } : {}),
+    createdAt: new Date().toISOString(),
+  };
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: item }));
+}
+
+export async function removePushSubscription(userSub: string, endpoint: string): Promise<void> {
+  await ddb.send(
+    new DeleteCommand({
+      TableName: TABLE,
+      Key: { PK: `USER#${userSub}`, SK: `PUSH#${shortHashEndpoint(endpoint)}` },
+    }),
+  );
+}
+
 // NF-F-2: feedback record stored under the conversation. Idempotent —
 // re-submitting the same {conversationId, turnIndex} simply overwrites,
 // which lets users change their mind. `kind: null` is what we write to

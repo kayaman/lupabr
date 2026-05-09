@@ -17,6 +17,7 @@ export type ErrorCode =
   | 'data_unavailable'
   | 'phone_not_verified'
   | 'not_in_allowlist'
+  | 'feature_unavailable'
   | 'internal';
 
 type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
@@ -63,6 +64,10 @@ const CATALOG: Catalog = {
     httpStatus: 403,
     message:
       'Este email ou telefone não está na lista de acesso autorizado. Entre em contato para solicitar acesso.',
+  },
+  feature_unavailable: {
+    httpStatus: 503,
+    message: 'Recurso indisponível no momento.',
   },
   internal: {
     httpStatus: 500,
