@@ -169,6 +169,27 @@ export function App() {
     document.title = convo.question ? `${convo.question} · Lupa Brasil` : 'Lupa Brasil — Web App';
   }, [convo.question]);
 
+  // NF PWA-4: Web Share Target receive. Manifest declares share_target with
+  // params {title, text → ask, url}. Combine into a single seed and stash in
+  // sessionStorage so the Composer's draft restore picks it up on first paint.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const parts = [
+      url.searchParams.get('ask'),
+      url.searchParams.get('title'),
+      url.searchParams.get('url'),
+    ]
+      .filter((v): v is string => !!v && v.trim().length > 0)
+      .map((s) => s.trim());
+    if (parts.length === 0) return;
+    sessionStorage.setItem(COMPOSER_DRAFT_KEY, parts.join(' — '));
+    // Clean the params out of the URL so a refresh doesn't re-seed.
+    url.searchParams.delete('ask');
+    url.searchParams.delete('title');
+    url.searchParams.delete('url');
+    window.history.replaceState({}, '', url.toString());
+  }, []);
+
   useEffect(() => {
     if (!authed) return;
     void listConversations()
@@ -501,6 +522,20 @@ export function App() {
                           onSimplify={() => handleSimplify(i)}
                           {...(simplifiedActive[i] ? { simplified: true } : {})}
                           {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
+                          speakable={(() => {
+                            // NF PWA-4: text the "Ouvir" button reads aloud.
+                            // Lede + lead + body, simplified version when active.
+                            const active = simplifiedActive[i] && simplifiedByTurn[i];
+                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                            const blocks = active
+                              ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                              : turn.blocks;
+                            const text = blocks
+                              .filter((b) => b.kind === 'lead' || b.kind === 'body')
+                              .map((b) => (b.kind === 'lead' || b.kind === 'body' ? b.text : ''))
+                              .join(' ');
+                            return [lede, text].filter(Boolean).join(' ');
+                          })()}
                           sharePayload={(() => {
                             const lead = turn.blocks.find((b) => b.kind === 'lead');
                             const callout = turn.blocks.find((b) => b.kind === 'callout');

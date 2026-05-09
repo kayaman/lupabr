@@ -47,6 +47,8 @@ export default defineConfig({
           },
         ],
       },
+      // Manifest is cast through a permissive record because share_target
+      // (NF PWA-4) isn't in vite-plugin-pwa's ManifestOptions type yet.
       manifest: {
         id: '/',
         scope: '/',
@@ -81,7 +83,16 @@ export default defineConfig({
             description: 'Começar uma nova pergunta no Lupa.',
           },
         ],
-      },
+        // NF PWA-4: Web Share Target. When another app shares text into Lupa
+        // (Android Chrome share-sheet, Windows Share, ChromeOS share-tray),
+        // we receive at /?ask=<text>. App.tsx decodes the param on mount.
+        share_target: {
+          action: '/',
+          method: 'GET',
+          params: { title: 'title', text: 'ask', url: 'url' },
+        },
+        // biome-ignore lint/suspicious/noExplicitAny: see comment above manifest:
+      } as any,
       devOptions: { enabled: false },
     }),
   ],
