@@ -18,34 +18,16 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       includeAssets: ['icon.svg', 'icon-maskable.svg'],
-      workbox: {
-        // Keep the precache list tight; large lazy chunks stay runtime-cached
-        // so first-load is fast and the html2canvas-pro chunk only ships when
-        // the user actually triggers a share / per-block export.
+      // NF PWA-5 phase 2: switched from generateSW to injectManifest so
+      // the SW can have a `push` handler. `src/sw.ts` re-implements the
+      // precache + runtime caching that generateSW used to produce — see
+      // that file for the equivalent rules.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
         globIgnores: ['**/html2canvas-pro*.js', '**/workbox-*.js'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            // NF-B-2 choropleth GeoJSON — cache-first, 30 days.
-            urlPattern: /\/br-states-geo\.json$/,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'lupa-geo',
-              expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 3600 },
-            },
-          },
-          {
-            // Public /trending response — stale-while-revalidate, 5 min.
-            urlPattern: /\/trending(\?|$)/,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'lupa-trending',
-              expiration: { maxEntries: 4, maxAgeSeconds: 5 * 60 },
-            },
-          },
-        ],
       },
       // Manifest is cast through a permissive record because share_target
       // (NF PWA-4) isn't in vite-plugin-pwa's ManifestOptions type yet.

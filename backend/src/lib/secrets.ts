@@ -62,3 +62,15 @@ export async function getApiKeys(): Promise<{
   ]);
   return { anthropicApiKey, portalApiKey };
 }
+
+/**
+ * NF PWA-5 phase 2: VAPID private key for the push sender. Returns null
+ * when `VAPID_PRIVATE_SECRET_ID` is unset, which is the default until an
+ * operator runs `web-push generate-vapid-keys` and publishes the result
+ * (see infra/RUNBOOK.md). The push code path no-ops in that case.
+ */
+export async function getVapidPrivateKey(): Promise<string | null> {
+  const id = process.env.VAPID_PRIVATE_SECRET_ID;
+  if (!id) return null;
+  return await getSecretString(id);
+}

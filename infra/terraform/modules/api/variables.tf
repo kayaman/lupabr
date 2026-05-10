@@ -25,3 +25,20 @@ variable "vapid_public_key" {
   type    = string
   default = ""
 }
+
+# NF PWA-5 phase 2: ARN + name of the Secrets Manager entry that holds
+# the VAPID *private* key. Both default empty so the ask Lambda's push
+# fanout no-ops until an operator runs `web-push generate-vapid-keys`,
+# stores the private key as a SecretString, and wires this variable up
+# from the root main.tf. When non-empty we both grant the Lambda role
+# `secretsmanager:GetSecretValue` on this ARN and pass the secret name
+# through as `VAPID_PRIVATE_SECRET_ID` so backend/src/lib/secrets.ts can
+# resolve it.
+variable "vapid_private_secret_arn" {
+  type    = string
+  default = ""
+}
+variable "vapid_private_secret_name" {
+  type    = string
+  default = ""
+}
