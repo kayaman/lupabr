@@ -96,6 +96,13 @@ data "archive_file" "trending" {
   output_path = "${path.module}/.builds/trending.zip"
 }
 
+# NF-F-4 phase 1: dedicated public Lambda for share-token reads.
+data "archive_file" "share" {
+  type        = "zip"
+  source_dir  = "${var.lambda_artifacts_path}/share"
+  output_path = "${path.module}/.builds/share.zip"
+}
+
 locals {
   common_env = {
     DDB_TABLE           = var.ddb_table_name
@@ -111,6 +118,13 @@ locals {
     # Lambda treats a missing/empty value as "feature off" and skips the
     # push fanout entirely. Safe to deploy with default "".
     VAPID_PRIVATE_SECRET_ID = var.vapid_private_secret_name
+    # NF-F-4 phase 1: feature-flag the share routes. Conversations Lambda
+    # mints/revokes; share Lambda gates the public read. Stringly-typed so
+    # Lambda env marshalling stays unambiguous.
+    PUBLIC_LINKS_ENABLED = var.public_links_enabled ? "true" : "false"
+    # NF-F-4 phase 1: origin embedded into the minted share URL the
+    # conversations Lambda returns to the user.
+    APP_ORIGIN = var.app_origin
   }
 }
 
@@ -261,6 +275,91 @@ resource "aws_cloudwatch_log_group" "trending" {
   retention_in_days = 30
 }
 
+# NF-F-4 phase 1: dedicated public share Lambda. Mirrors the trending shape:
+# narrow IAM, tight memory/timeout, reserved concurrency caps blast radius.
+# Splitting from the conversations Lambda keeps the JWT-protected user-state
+# surface unreachable from the public route.
+resource "aws_iam_role" "share" {
+  name               = "${var.project}-${var.stage}-share"
+  assume_role_policy = data.aws_iam_policy_document.trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "share_logs" {
+  role       = aws_iam_role.share.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Read-only DDB. The share Lambda reads SHARE# (token detail), CONV#
+# (conversation row + messages), and that's it — never writes, never
+# touches USER# rows.
+data "aws_iam_policy_document" "share_runtime" {
+  statement {
+    sid       = "DDBReadOnly"
+    actions   = ["dynamodb:GetItem", "dynamodb:Query"]
+    resources = [var.ddb_table_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "share_runtime" {
+  role   = aws_iam_role.share.id
+  policy = data.aws_iam_policy_document.share_runtime.json
+}
+
+resource "aws_lambda_function" "share" {
+  function_name                  = "${var.project}-${var.stage}-share"
+  role                           = aws_iam_role.share.arn
+  handler                        = "index.handler"
+  runtime                        = "nodejs20.x"
+  filename                       = data.archive_file.share.output_path
+  source_code_hash               = data.archive_file.share.output_base64sha256
+  memory_size                    = 256
+  timeout                        = 5
+  architectures                  = ["arm64"]
+  reserved_concurrent_executions = 10
+
+  tracing_config {
+    mode = "Active"
+  }
+
+  environment {
+    variables = {
+      DDB_TABLE            = var.ddb_table_name
+      PUBLIC_LINKS_ENABLED = var.public_links_enabled ? "true" : "false"
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_group" "share" {
+  name              = "/aws/lambda/${aws_lambda_function.share.function_name}"
+  retention_in_days = 30
+}
+
+# NF-F-4 phase 1 (spec §7): scraper / enumeration alarm. Public Lambdas
+# normally see ~0 4xx — most legit readers land on a valid token. A 4xx
+# flood is the canonical signal of someone hammering token guesses or a
+# DDoS. 5-min window matches the spec; 50/min threshold is conservative
+# for our v1 scale and is easy to bump later.
+resource "aws_cloudwatch_metric_alarm" "share_4xx_burst" {
+  alarm_name          = "${var.project}-${var.stage}-share-4xx-burst"
+  alarm_description   = "Public share Lambda returning >50 4xx/min for 5 min — token enumeration or scraper."
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 5
+  threshold           = 50
+  treat_missing_data  = "notBreaching"
+
+  metric_name = "4XXError"
+  namespace   = "AWS/ApiGateway"
+  period      = 60
+  statistic   = "Sum"
+
+  dimensions = {
+    ApiId    = aws_apigatewayv2_api.this.id
+    Resource = "/share/{token}"
+    Stage    = aws_apigatewayv2_stage.default.name
+    Method   = "GET"
+  }
+}
+
 # ---- HTTP API Gateway with JWT authorizer ----
 resource "aws_apigatewayv2_api" "this" {
   name          = "${var.project}-${var.stage}-api"
@@ -306,6 +405,14 @@ resource "aws_apigatewayv2_integration" "trending" {
   payload_format_version = "2.0"
 }
 
+# NF-F-4 phase 1: integration for the public share Lambda.
+resource "aws_apigatewayv2_integration" "share" {
+  api_id                 = aws_apigatewayv2_api.this.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.share.invoke_arn
+  payload_format_version = "2.0"
+}
+
 # NF-D-1: public route — no JWT.
 resource "aws_apigatewayv2_route" "trending_get" {
   api_id             = aws_apigatewayv2_api.this.id
@@ -318,6 +425,24 @@ resource "aws_lambda_permission" "trending" {
   statement_id  = "AllowExecutionFromAPIGatewayTrending"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.trending.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.this.execution_arn}/*/*"
+}
+
+# NF-F-4 phase 1: public read of a share-token. NO JWT — the token itself
+# is the auth credential. Per-route throttle is configured on the stage
+# resource further down.
+resource "aws_apigatewayv2_route" "share_get" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET /share/{token}"
+  target             = "integrations/${aws_apigatewayv2_integration.share.id}"
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "share" {
+  statement_id  = "AllowExecutionFromAPIGatewayShare"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.share.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.this.execution_arn}/*/*"
 }
@@ -408,10 +533,38 @@ resource "aws_apigatewayv2_route" "push_unsubscribe" {
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
 }
 
+# NF-F-4 phase 1: per-conversation share-token mint + revoke. JWT-protected
+# (only the owner can mint or revoke their own conversation's tokens).
+resource "aws_apigatewayv2_route" "conversations_share_mint" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "POST /conversations/{id}/share"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+resource "aws_apigatewayv2_route" "conversations_share_revoke" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "DELETE /conversations/{id}/share/{token}"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
   auto_deploy = true
+
+  # NF-F-4 phase 1 (spec §7): per-route throttle on the public share read.
+  # 20 burst / 10 sustained per the spec — same shape as we'd want for
+  # /trending if it ever gets abused. Other routes inherit the AWS default
+  # (10 000 burst / 5 000 sustained) which is fine for JWT-protected paths.
+  route_settings {
+    route_key              = "GET /share/{token}"
+    throttling_burst_limit = 20
+    throttling_rate_limit  = 10
+  }
 }
 
 resource "aws_lambda_permission" "ask" {

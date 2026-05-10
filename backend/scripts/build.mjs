@@ -14,6 +14,7 @@ const handlers = [
   { name: 'ask', entry: 'src/handlers/ask.ts' },
   { name: 'conversations', entry: 'src/handlers/conversations.ts' },
   { name: 'presignup', entry: 'src/handlers/presignup.ts' },
+  { name: 'share', entry: 'src/handlers/share.ts' },
   { name: 'trending', entry: 'src/handlers/trending.ts' },
 ];
 
