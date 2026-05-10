@@ -1,29 +1,35 @@
 /**
- * NF PWA-2 phase 1: tiny IndexedDB wrapper for offline conversation reads.
+ * NF PWA-2: tiny IndexedDB wrapper for offline conversation reads + an
+ * outbox for /ask requests that arrive while the network is down.
  *
- * Why raw IDB instead of Dexie: keeps the bundle lean (~150 LoC vs adding
+ * Why raw IDB instead of Dexie: keeps the bundle lean (~200 LoC vs adding
  * ~30 KB of dep). The API surface we need is small enough that the
  * abstraction cost would exceed the value.
  *
- * Schema (DB `lupabr-offline`, version 1):
+ * Schema (DB `lupabr-offline`, version 2):
  *   - `conversations`  keyPath `id` — list payload from GET /conversations
  *   - `messages`       keyPath `[conversationId, index]` — assistant turns
  *                      indexed by conversation + ordering position
  *   - `meta`           keyPath `key` — sessionStorage-ish kv for last-sync
  *                      timestamps etc
+ *   - `pending_asks`   autoIncrement `id` — phase 2 outbox for /ask while
+ *                      offline. Drained by the App on the `online` event.
  *
- * Phase 2 will add Background Sync for queued questions, source-page
- * caching, and reconciliation against the server on reconnect.
+ * Source-page HTML caching (the Portal da Transparência detail pages we
+ * cite) is deferred: those URLs are cross-origin opaque responses, so a
+ * Workbox runtime cache can store them but cannot replay them inside the
+ * citation drawer's iframe. Needs a same-origin proxy (separate work).
  */
 
 import type { AnswerBlock, ConversationSummary, Source } from '../types';
 
 const DB_NAME = 'lupabr-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_CONVERSATIONS = 'conversations';
 const STORE_MESSAGES = 'messages';
 const STORE_META = 'meta';
+const STORE_PENDING_ASKS = 'pending_asks';
 
 export type CachedTurn =
   | { conversationId: string; index: number; role: 'user'; text: string }
@@ -57,6 +63,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_ASKS)) {
+        db.createObjectStore(STORE_PENDING_ASKS, { keyPath: 'id', autoIncrement: true });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -170,5 +179,68 @@ export async function getMeta<T = unknown>(key: string): Promise<T | undefined> 
     return row?.value;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Phase 2 outbox: a /ask request that the user submitted while offline.
+ * `conversationId` is null for the very first turn of a brand-new
+ * conversation. Items are drained FIFO once `navigator.onLine` flips
+ * back to true.
+ */
+export type PendingAsk = {
+  /** auto-incremented by IDB; absent until the row is persisted */
+  id?: number;
+  conversationId: string | null;
+  question: string;
+  /** epoch ms — used both for ordering and for UI age display */
+  createdAt: number;
+};
+
+export async function enqueueAsk(input: Omit<PendingAsk, 'id'>): Promise<number | null> {
+  try {
+    const { tx: t, stores } = await tx(STORE_PENDING_ASKS, 'readwrite');
+    const req = stores[STORE_PENDING_ASKS]!.add(input);
+    await new Promise<void>((resolve, reject) => {
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+    return typeof req.result === 'number' ? req.result : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readPendingAsks(): Promise<PendingAsk[]> {
+  try {
+    const { stores } = await tx(STORE_PENDING_ASKS, 'readonly');
+    const all = await reqToPromise(
+      stores[STORE_PENDING_ASKS]!.getAll() as IDBRequest<PendingAsk[]>,
+    );
+    return all.sort((a, b) => a.createdAt - b.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function removePendingAsk(id: number): Promise<void> {
+  try {
+    const { tx: t, stores } = await tx(STORE_PENDING_ASKS, 'readwrite');
+    stores[STORE_PENDING_ASKS]!.delete(id);
+    await new Promise<void>((resolve, reject) => {
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+  } catch {
+    /* best-effort */
+  }
+}
+
+export async function countPendingAsks(): Promise<number> {
+  try {
+    const { stores } = await tx(STORE_PENDING_ASKS, 'readonly');
+    return await reqToPromise(stores[STORE_PENDING_ASKS]!.count());
+  } catch {
+    return 0;
   }
 }

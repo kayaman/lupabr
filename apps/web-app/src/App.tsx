@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Answer, renderBlock } from './components/Answer';
 import { AuthErrorCard } from './components/AuthErrorCard';
@@ -30,7 +30,15 @@ import {
   clearCallbackError,
   readCallbackError,
 } from './lib/auth-callback';
-import { cacheConversationList, cacheTurn, readCachedConversationList } from './lib/offline-cache';
+import {
+  cacheConversationList,
+  cacheTurn,
+  countPendingAsks,
+  enqueueAsk,
+  readCachedConversationList,
+  readPendingAsks,
+  removePendingAsk,
+} from './lib/offline-cache';
 import { buildShareText } from './lib/share';
 import type { AnswerBlock, ChatTurn, ConversationSummary, Source } from './types';
 
@@ -152,6 +160,10 @@ export function App() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authExpired, setAuthExpired] = useState(false);
+  // NF PWA-2 phase 2: number of /ask requests sitting in the IDB outbox
+  // (updated on enqueue and after each drain).
+  const [queuedCount, setQueuedCount] = useState(0);
+  const drainingRef = useRef(false);
   const [callbackError, setCallbackError] = useState<CognitoCallbackError | null>(() =>
     readCallbackError(),
   );
@@ -186,6 +198,22 @@ export function App() {
     document.title = convo.question ? `${convo.question} · Lupa Brasil` : 'Lupa Brasil — Web App';
   }, [convo.question]);
 
+  // NF PWA-5 phase 3: clear the OS badge when the user focuses the tab.
+  // The SW sets the badge from the `push` handler (sw.ts) — clearing here
+  // means the dot stays exactly until the user looks at the app, which is
+  // the entire point of having a badge in the first place. Also fire once
+  // on mount so a hard refresh while focused doesn't leave a stale dot.
+  useEffect(() => {
+    const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+    if (typeof nav.clearAppBadge !== 'function') return;
+    const clear = () => {
+      if (!document.hidden) void nav.clearAppBadge?.();
+    };
+    clear();
+    document.addEventListener('visibilitychange', clear);
+    return () => document.removeEventListener('visibilitychange', clear);
+  }, []);
+
   // NF PWA-4: Web Share Target receive. Manifest declares share_target with
   // params {title, text → ask, url}. Combine into a single seed and stash in
   // sessionStorage so the Composer's draft restore picks it up on first paint.
@@ -207,29 +235,137 @@ export function App() {
     window.history.replaceState({}, '', url.toString());
   }, []);
 
+  // NF PWA-2: load the conversation list from the server (and mirror to IDB
+  // for offline reads), or fall back to the IDB cache when the call fails.
+  // Extracted so the `online` reconnect listener (phase 2) can rerun it.
+  const refreshConversationList = useCallback(async () => {
+    try {
+      const items = await listConversations();
+      const summaries: ConversationSummary[] = items.map((i) => ({
+        id: i.id,
+        label: i.label,
+        meta: i.updatedAt,
+        ...(i.starred ? { starred: true } : {}),
+        ...(i.collection ? { collection: i.collection } : {}),
+      }));
+      setHistory(summaries);
+      void cacheConversationList(summaries);
+    } catch {
+      const cached = await readCachedConversationList();
+      if (cached.length > 0) setHistory(cached);
+    }
+  }, []);
+
   useEffect(() => {
     if (!authed) return;
-    void listConversations()
-      .then((items) => {
-        const summaries: ConversationSummary[] = items.map((i) => ({
-          id: i.id,
-          label: i.label,
-          meta: i.updatedAt,
-          ...(i.starred ? { starred: true } : {}),
-          ...(i.collection ? { collection: i.collection } : {}),
-        }));
-        setHistory(summaries);
-        // NF PWA-2: cache for offline reads. Fire-and-forget; failures here
-        // never block the main load (cacheConversationList swallows IDB errors).
-        void cacheConversationList(summaries);
-      })
-      .catch(async () => {
-        // NF PWA-2: when the network call fails (offline / DNS error / CORS),
-        // fall back to whatever we cached on the last successful load.
-        const cached = await readCachedConversationList();
-        if (cached.length > 0) setHistory(cached);
-      });
-  }, [authed]);
+    void refreshConversationList();
+  }, [authed, refreshConversationList]);
+
+  // NF PWA-2 phase 2: drain the /ask outbox on reconnect.
+  //
+  // FIFO replay of queued questions: each item resolves to its real
+  // /ask response and (a) replaces the queued placeholder in the active
+  // convo when the conversationId matches, (b) caches the new turn for
+  // offline reads, (c) drops the row from IDB, (d) increments a
+  // re-fetched conversation list at the end.
+  //
+  // Single-flight (drainingRef) guards against double drains when the
+  // browser fires repeated `online` events on a flaky link. Auth/quota
+  // failures stop the drain mid-batch — items stay queued and we'll
+  // retry on the next reconnect.
+  const drainOutbox = useCallback(async () => {
+    if (drainingRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    drainingRef.current = true;
+    try {
+      const items = await readPendingAsks();
+      if (items.length === 0) return;
+      for (const item of items) {
+        try {
+          const res = await ask({
+            ...(item.conversationId ? { conversationId: item.conversationId } : {}),
+            question: item.question,
+          });
+          // Cache user + assistant turns for offline reads. We don't know
+          // the precise server-side turn index here; use timestamp as a
+          // stable fallback (cacheTurn keys on [conversationId, index]).
+          const baseIndex = Date.now();
+          void cacheTurn({
+            conversationId: res.conversationId,
+            index: baseIndex,
+            role: 'user',
+            text: item.question,
+          });
+          void cacheTurn({
+            conversationId: res.conversationId,
+            index: baseIndex + 1,
+            role: 'assistant',
+            blocks: res.blocks,
+            sources: res.sources,
+            asOf: res.asOf,
+            ...(res.lede ? { lede: res.lede } : {}),
+            ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+          });
+          // Splice the real answer into the active conversation when the
+          // user is still looking at it. The placeholder is the first
+          // queued assistant turn whose immediately-preceding user turn
+          // matches this question.
+          setConvo((prev) => {
+            const matchesConvo =
+              prev.id === item.conversationId ||
+              (item.conversationId === null && prev.id === res.conversationId);
+            if (!matchesConvo) return prev;
+            const idx = prev.turns.findIndex(
+              (t, i) =>
+                t.role === 'assistant' &&
+                t.queued === true &&
+                i > 0 &&
+                prev.turns[i - 1]?.role === 'user' &&
+                (prev.turns[i - 1] as { role: 'user'; text: string }).text === item.question,
+            );
+            if (idx === -1) return prev;
+            const next = [...prev.turns];
+            next[idx] = {
+              role: 'assistant',
+              blocks: res.blocks,
+              ...(res.followUps && res.followUps.length > 0 ? { followUps: res.followUps } : {}),
+              ...(res.lede ? { lede: res.lede } : {}),
+            };
+            return {
+              ...prev,
+              id: res.conversationId,
+              turns: next,
+              sources: res.sources,
+              asOf: res.asOf,
+            };
+          });
+          if (item.id !== undefined) await removePendingAsk(item.id);
+        } catch (e) {
+          // Auth-expired / quota / network blip — leave remaining items in
+          // the queue and let the next online event try again.
+          if (e instanceof AuthExpiredError) setAuthExpired(true);
+          break;
+        }
+      }
+      setQueuedCount(await countPendingAsks());
+      // Reconcile the sidebar — drained asks may have produced new
+      // conversations or moved existing ones to "today".
+      await refreshConversationList();
+    } finally {
+      drainingRef.current = false;
+    }
+  }, [refreshConversationList]);
+
+  useEffect(() => {
+    if (!authed) return;
+    void countPendingAsks().then(setQueuedCount);
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void drainOutbox();
+    }
+    const onOnline = () => void drainOutbox();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [authed, drainOutbox]);
 
   // NF-G-1: optimistic star toggle. Updates UI immediately; on API failure,
   // reverts and surfaces the error inline so we don't lie about persistence.
@@ -280,6 +416,30 @@ export function App() {
       return;
     }
     setError(null);
+
+    // NF PWA-2 phase 2: when offline, save the question to the IDB outbox
+    // and surface a "queued" placeholder turn. The drain effect picks it up
+    // on the next `online` event and replaces the placeholder with the real
+    // answer in-place (when the user is still on this conversation).
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setConvo((prev) => ({
+        ...prev,
+        question: q,
+        turns: [
+          ...prev.turns,
+          { role: 'user', text: q },
+          { role: 'assistant', blocks: [], queued: true },
+        ],
+      }));
+      const id = await enqueueAsk({
+        conversationId: convo.id,
+        question: q,
+        createdAt: Date.now(),
+      });
+      if (id !== null) setQueuedCount((c) => c + 1);
+      return;
+    }
+
     setPending(true);
     setConvo((prev) => ({
       ...prev,
@@ -535,7 +695,7 @@ export function App() {
         </output>
       )}
       <UpdateToast />
-      <OfflineBanner />
+      <OfflineBanner queuedCount={queuedCount} />
       <IosInstallHint />
       {authed && <PushOptIn />}
       <Header />
@@ -566,6 +726,18 @@ export function App() {
                       <div className="who">Você</div>
                       <div className="bubble-user-wrap">
                         <div className="bubble-user">{turn.text}</div>
+                      </div>
+                    </div>
+                  ) : turn.queued ? (
+                    // NF PWA-2 phase 2: placeholder for an /ask the user
+                    // submitted while offline. Replaced in-place by the
+                    // drainOutbox effect once the connection returns.
+                    <div className="turn" key={i}>
+                      <div className="who">
+                        <span className="dot-amber" /> Lupa
+                      </div>
+                      <div className="body queued-placeholder">
+                        Pergunta na fila — vai responder quando a conexão voltar.
                       </div>
                     </div>
                   ) : (

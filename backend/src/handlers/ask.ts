@@ -20,6 +20,7 @@ import {
 } from '../lib/idempotency';
 import { Logger } from '../lib/log';
 import { configurePortal } from '../lib/portal';
+import { sendPushToUser } from '../lib/push';
 import { QuotaExceededError, dailyLimitFor, incrementUserQuota } from '../lib/quota';
 import { getApiKeys } from '../lib/secrets';
 import { isUlid } from '../lib/validate';
@@ -212,6 +213,21 @@ export const handler = async (
     sources: result.answer.sources.length,
     idempotent: Boolean(idemKey),
   });
+
+  // NF PWA-5 phase 2: push fan-out to the user's subscribed devices.
+  // Fire-and-forget — sendPushToUser already swallows every error path.
+  // Lede preferred (citizen framing) and falls back to the question so
+  // the notification body always carries something legible.
+  const pushBody = result.answer.lede ?? question;
+  void sendPushToUser(
+    sub,
+    {
+      title: 'Lupa Brasil',
+      body: pushBody.length > 140 ? `${pushBody.slice(0, 137)}…` : pushBody,
+      url: `/c/${conversation.conversationId}`,
+    },
+    convoLog,
+  );
 
   return ok(responseBody);
 };

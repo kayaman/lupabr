@@ -159,6 +159,25 @@ export async function removePushSubscription(userSub: string, endpoint: string):
   );
 }
 
+/**
+ * NF PWA-5 phase 2: list every push subscription a user has registered.
+ * Used by the ask Lambda's send-push fanout. Returns an empty array when
+ * the user has none — common case for users who haven't opted in.
+ */
+export async function listPushSubscriptionsByUser(
+  userSub: string,
+): Promise<StoredPushSubscription[]> {
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: { ':pk': `USER#${userSub}`, ':prefix': 'PUSH#' },
+      Limit: 50,
+    }),
+  );
+  return (res.Items ?? []) as StoredPushSubscription[];
+}
+
 // NF-F-2: feedback record stored under the conversation. Idempotent —
 // re-submitting the same {conversationId, turnIndex} simply overwrites,
 // which lets users change their mind. `kind: null` is what we write to
