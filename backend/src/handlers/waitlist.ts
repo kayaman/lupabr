@@ -18,14 +18,14 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 function corsHeadersFor(origin: string | undefined): Record<string, string> {
-  const allow = origin && ALLOWED_ORIGINS.has(origin) ? origin : 'https://lupabr.com';
-  return {
-    'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    Vary: 'Origin',
-    'Content-Type': 'application/json',
-  };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Headers'] = 'Content-Type';
+    headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
+    headers.Vary = 'Origin';
+  }
+  return headers;
 }
 
 const RATE_LIMIT_PER_IP_PER_DAY = 10;

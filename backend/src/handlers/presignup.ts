@@ -21,15 +21,20 @@ export const handler: PreSignUpTriggerHandler = async (event: PreSignUpTriggerEv
     log.warn('signup rejected — email missing');
     throw new Error('Informe um email válido para se cadastrar.');
   }
-  // Phone is optional now (admin doesn't need SMS). If provided, validate format.
-  if (phone && !isE164(phone)) {
-    log.warn('signup rejected — phone not e164');
-    throw new Error('Informe o telefone no formato internacional (ex.: +5511999999999).');
-  }
 
+  // Admin gate runs before any further validation. Otherwise a non-admin user
+  // with a malformed phone would receive the phone-format error, leaking that
+  // their email might have been accepted. Fail closed with the same generic
+  // message regardless of which non-admin field is bad.
   if (!isAdmin(email)) {
     log.warn('signup rejected — not admin', { email });
     throw new Error(REJECT_MESSAGE);
+  }
+
+  // Phone is optional for admins. If provided, must be E.164.
+  if (phone && !isE164(phone)) {
+    log.warn('signup rejected — phone not e164');
+    throw new Error('Informe o telefone no formato internacional (ex.: +5511999999999).');
   }
 
   // Approved — let Cognito send the email OTP and create an UNCONFIRMED user.

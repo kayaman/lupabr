@@ -1,18 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockSend, putCommandSpy, updateCommandSpy } = vi.hoisted(() => ({
+const { mockSend, updateCommandSpy } = vi.hoisted(() => ({
   mockSend: vi.fn(),
-  putCommandSpy: vi.fn(),
   updateCommandSpy: vi.fn(),
 }));
 
 vi.mock('@aws-sdk/lib-dynamodb', () => ({
   DynamoDBDocumentClient: { from: () => ({ send: mockSend }) },
-  PutCommand: class {
-    constructor(public input: unknown) {
-      putCommandSpy(input);
-    }
-  },
   UpdateCommand: class {
     constructor(public input: unknown) {
       updateCommandSpy(input);
@@ -33,7 +27,6 @@ import {
 
 beforeEach(() => {
   mockSend.mockReset();
-  putCommandSpy.mockClear();
   updateCommandSpy.mockClear();
 });
 
@@ -65,32 +58,55 @@ describe('isLikelyEmail', () => {
 });
 
 describe('addToWaitlist', () => {
-  it('returns created=true on first insert and writes the canonical row', async () => {
+  it('returns created=true on first insert and upserts the canonical row', async () => {
+    // ALL_OLD with no prior item → Attributes is undefined.
     mockSend.mockResolvedValueOnce({});
     const out = await addToWaitlist({ email: 'Marco@Example.com', name: 'Marco' });
     expect(out).toEqual({ created: true });
-    expect(putCommandSpy).toHaveBeenCalledTimes(1);
-    const arg = putCommandSpy.mock.calls[0]?.[0] as {
-      Item: Record<string, unknown>;
-      ConditionExpression: string;
+    expect(updateCommandSpy).toHaveBeenCalledTimes(1);
+    const arg = updateCommandSpy.mock.calls[0]?.[0] as {
+      Key: { PK: string; SK: string };
+      UpdateExpression: string;
+      ExpressionAttributeNames: Record<string, string>;
+      ExpressionAttributeValues: Record<string, unknown>;
+      ReturnValues: string;
     };
-    expect(arg.Item.PK).toBe('WAITLIST');
-    expect(arg.Item.SK).toBe('marco@example.com');
-    expect(arg.Item.email).toBe('marco@example.com');
-    expect(arg.Item.name).toBe('Marco');
-    expect(arg.ConditionExpression).toContain('attribute_not_exists');
-    expect(typeof arg.Item.expiresAt).toBe('number');
+    expect(arg.Key).toEqual({ PK: 'WAITLIST', SK: 'marco@example.com' });
+    expect(arg.ReturnValues).toBe('ALL_OLD');
+    // expiresAt is unconditionally set (TTL refresh on duplicate).
+    expect(arg.UpdateExpression).toContain('#expiresAt = :expiresAt');
+    // addedAt and email use if_not_exists so duplicates preserve original values.
+    expect(arg.UpdateExpression).toContain('#addedAt = if_not_exists(#addedAt, :addedAt)');
+    expect(arg.UpdateExpression).toContain('#email = if_not_exists(#email, :email)');
+    expect(arg.UpdateExpression).toContain('#name = if_not_exists(#name, :name)');
+    expect(arg.ExpressionAttributeValues[':email']).toBe('marco@example.com');
+    expect(arg.ExpressionAttributeValues[':name']).toBe('Marco');
+    expect(typeof arg.ExpressionAttributeValues[':expiresAt']).toBe('number');
   });
 
-  it('returns created=false on duplicate', async () => {
-    const err = new Error('exists');
-    err.name = 'ConditionalCheckFailedException';
-    mockSend.mockRejectedValueOnce(err);
+  it('returns created=false on duplicate (prior Attributes returned)', async () => {
+    mockSend.mockResolvedValueOnce({
+      Attributes: { addedAt: '2026-01-01T00:00:00.000Z', email: 'dup@example.com' },
+    });
     const out = await addToWaitlist({ email: 'dup@example.com' });
     expect(out).toEqual({ created: false });
   });
 
-  it('rethrows non-conditional errors', async () => {
+  it('only includes optional fields in the update when they are set', async () => {
+    mockSend.mockResolvedValueOnce({});
+    await addToWaitlist({ email: 'x@y.co' });
+    const arg = updateCommandSpy.mock.calls[0]?.[0] as {
+      UpdateExpression: string;
+      ExpressionAttributeNames: Record<string, string>;
+    };
+    expect(arg.UpdateExpression).not.toContain('#name');
+    expect(arg.UpdateExpression).not.toContain('#role');
+    expect(arg.UpdateExpression).not.toContain('#ip');
+    expect(arg.UpdateExpression).not.toContain('#userAgent');
+    expect(arg.ExpressionAttributeNames).not.toHaveProperty('#name');
+  });
+
+  it('rethrows DDB errors that are not duplicate-related', async () => {
     mockSend.mockRejectedValueOnce(new Error('boom'));
     await expect(addToWaitlist({ email: 'x@y.co' })).rejects.toThrow('boom');
   });

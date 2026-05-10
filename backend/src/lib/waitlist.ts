@@ -1,11 +1,12 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { currentBRDate } from './quota';
 
 /**
  * Public waitlist for closed-beta. Stored in the DDB single-table:
  *   PK = "WAITLIST", SK = normalized email
  * Per-IP rate limit counters share the table:
- *   PK = "WLRATE#<ip>", SK = "<YYYY-MM-DD>"
+ *   PK = "WLRATE#<ip>", SK = "<YYYY-MM-DD>"  (BR-local day, matches quota.ts)
  * Both rows carry an `expiresAt` (epoch seconds) for DDB TTL.
  */
 
@@ -35,37 +36,66 @@ export type WaitlistInput = {
 };
 
 /**
- * Idempotent insert: returns `created: false` when the email is already on
- * the list, so callers can skip notifications on re-submission.
+ * Idempotent upsert. First write returns `created: true`; a duplicate returns
+ * `created: false` and preserves the original `addedAt` / metadata. `expiresAt`
+ * is always refreshed so a long-lived waitlist row doesn't silently TTL out
+ * before the user is invited.
  */
 export async function addToWaitlist(input: WaitlistInput): Promise<{ created: boolean }> {
   const email = normalizeEmail(input.email);
   const expiresAt = Math.floor(Date.now() / 1000) + WAITLIST_TTL_DAYS * 24 * 3600;
-  try {
-    await ddb.send(
-      new PutCommand({
-        TableName: TABLE,
-        Item: {
-          PK: 'WAITLIST',
-          SK: email,
-          email,
-          addedAt: new Date().toISOString(),
-          expiresAt,
-          ...(input.name ? { name: input.name } : {}),
-          ...(input.role ? { role: input.role } : {}),
-          ...(input.ip ? { ip: input.ip } : {}),
-          ...(input.userAgent ? { userAgent: input.userAgent } : {}),
-        },
-        ConditionExpression: 'attribute_not_exists(PK)',
-      }),
-    );
-    return { created: true };
-  } catch (e) {
-    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
-      return { created: false };
-    }
-    throw e;
+  const now = new Date().toISOString();
+
+  const setExprs = [
+    '#addedAt = if_not_exists(#addedAt, :addedAt)',
+    '#email = if_not_exists(#email, :email)',
+    '#expiresAt = :expiresAt',
+  ];
+  const names: Record<string, string> = {
+    '#addedAt': 'addedAt',
+    '#email': 'email',
+    '#expiresAt': 'expiresAt',
+  };
+  const values: Record<string, unknown> = {
+    ':addedAt': now,
+    ':email': email,
+    ':expiresAt': expiresAt,
+  };
+  if (input.name) {
+    setExprs.push('#name = if_not_exists(#name, :name)');
+    names['#name'] = 'name';
+    values[':name'] = input.name;
   }
+  if (input.role) {
+    setExprs.push('#role = if_not_exists(#role, :role)');
+    names['#role'] = 'role';
+    values[':role'] = input.role;
+  }
+  if (input.ip) {
+    setExprs.push('#ip = if_not_exists(#ip, :ip)');
+    names['#ip'] = 'ip';
+    values[':ip'] = input.ip;
+  }
+  if (input.userAgent) {
+    setExprs.push('#userAgent = if_not_exists(#userAgent, :userAgent)');
+    names['#userAgent'] = 'userAgent';
+    values[':userAgent'] = input.userAgent;
+  }
+
+  // ALL_OLD returns the row as it was BEFORE this update.
+  // - First write: no prior row → Attributes is undefined → created:true.
+  // - Duplicate: prior row → Attributes contains the old values → created:false.
+  const res = await ddb.send(
+    new UpdateCommand({
+      TableName: TABLE,
+      Key: { PK: 'WAITLIST', SK: email },
+      UpdateExpression: `SET ${setExprs.join(', ')}`,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ReturnValues: 'ALL_OLD',
+    }),
+  );
+  return { created: res.Attributes === undefined };
 }
 
 export class RateLimitedError extends Error {
@@ -75,15 +105,12 @@ export class RateLimitedError extends Error {
   }
 }
 
-const RATE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
- * Atomic counter per (ip, day). Throws RateLimitedError when the count
- * would exceed `limit`. Mirrors the pattern in lib/quota.ts.
+ * Atomic counter per (ip, BR-local day). Throws RateLimitedError when the
+ * count would exceed `limit`. Mirrors lib/quota.ts and shares its day boundary.
  */
 export async function incrementIpRate(ip: string, limit: number): Promise<{ count: number }> {
-  const date = new Date().toISOString().slice(0, 10);
-  if (!RATE_DATE_RE.test(date)) throw new Error(`bad date ${date}`);
+  const date = currentBRDate();
   const expiresAt = Math.floor(Date.now() / 1000) + RATE_LIMIT_TTL_DAYS * 24 * 3600;
   try {
     const res = await ddb.send(
