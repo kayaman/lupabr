@@ -5,13 +5,19 @@ resource "aws_cognito_user_pool" "this" {
   # Closed-beta: phone_number is also auto-verified, enabling SMS OTP.
   auto_verified_attributes = ["email", "phone_number"]
 
-  # NF PWA-6 phase 1: passkey/WebAuthn support.
-  # Per Cognito docs (and docs/PWA-6-passkeys-plan.md §3) the WebAuthn
-  # factor requires the `Plus` plan / Advanced Security at ENFORCED. Cost
-  # is ~$0.05/MAU; tagged with Component=auth (#47) so finance can track.
-  # Risk: ENFORCED triggers risk-based MFA on suspicious sign-ins. We
-  # land this in a low-traffic window and watch the Cognito risk-score
-  # CloudWatch metric the first 24h before opening the frontend PR.
+  # NF PWA-6 phase 1: WebAuthn requires the Plus tier (Cognito's 2024
+  # pricing reorg renamed "Advanced Security" → "Threat Protection" and
+  # gated it behind tier upgrades). The first deploy attempt for #52
+  # failed with FeatureUnavailableInTierException because the pool was
+  # on Essentials. Plus is what the spec's §3 cost note (~$0.05/MAU)
+  # actually buys us.
+  user_pool_tier = "PLUS"
+
+  # NF PWA-6 phase 1: Threat Protection at ENFORCED is required for
+  # WebAuthn to be available as a sign-in factor. Risk: ENFORCED triggers
+  # risk-based MFA on suspicious sign-ins. We land this in a low-traffic
+  # window and watch the Cognito risk-score CloudWatch metric the first
+  # 24h before opening the frontend PR.
   user_pool_add_ons {
     advanced_security_mode = "ENFORCED"
   }
