@@ -18,6 +18,8 @@ export type ErrorCode =
   | 'phone_not_verified'
   | 'not_in_allowlist'
   | 'feature_unavailable'
+  | 'gone'
+  | 'share_quota'
   | 'internal';
 
 type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
@@ -68,6 +70,15 @@ const CATALOG: Catalog = {
   feature_unavailable: {
     httpStatus: 503,
     message: 'Recurso indisponível no momento.',
+  },
+  gone: {
+    httpStatus: 410,
+    message: 'Este link expirou ou foi revogado.',
+  },
+  share_quota: {
+    httpStatus: 429,
+    message:
+      'Você atingiu o limite diário de links públicos. Tente novamente amanhã ou revogue um link existente.',
   },
   internal: {
     httpStatus: 500,

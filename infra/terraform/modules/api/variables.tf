@@ -42,3 +42,19 @@ variable "vapid_private_secret_name" {
   type    = string
   default = ""
 }
+
+# NF-F-4 phase 1: feature flag for public conversation share links. When
+# false (the default), the mint / revoke / public-read routes all return
+# 503. Flip to true in a follow-up apply, after smoke-testing the 503s,
+# to activate the feature end-to-end.
+variable "public_links_enabled" {
+  type    = bool
+  default = false
+}
+
+# NF-F-4 phase 1: origin embedded into minted share URLs returned to the
+# user. Default matches the production app domain; staging would override.
+variable "app_origin" {
+  type    = string
+  default = "https://app.lupabr.com"
+}

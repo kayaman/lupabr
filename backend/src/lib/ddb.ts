@@ -289,7 +289,28 @@ export async function deleteConversation(userSub: string, conversationId: string
       Key: { PK: `USER#${userSub}`, SK: `CONV#${conversationId}` },
     }),
   );
-  // Drain pages of messages and delete each.
+  // NF-F-4 phase 1: cascade-revoke any share tokens minted from this
+  // conversation. Stamps revokedAt on each canonical SHARE# row so a
+  // public GET starts returning 410 immediately. The pointer rows
+  // themselves are dropped along with the message rows below.
+  const pointers = await listSharePointersForConversation(conversationId);
+  for (const p of pointers) {
+    try {
+      await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE,
+          Key: { PK: `SHARE#${p.token}`, SK: 'DETAIL' },
+          UpdateExpression: 'SET revokedAt = if_not_exists(revokedAt, :now)',
+          ConditionExpression: 'attribute_exists(PK)',
+          ExpressionAttributeValues: { ':now': new Date().toISOString() },
+        }),
+      );
+    } catch {
+      // Canonical row may have already TTL'd out — pointer drained below either way.
+    }
+  }
+  // Drain pages of messages and delete each. Pointer rows live under the
+  // same PK=CONV#<id>, so this loop also reaps them.
   let cursor: string | null = null;
   do {
     const page = await listMessages(conversationId, {
@@ -301,6 +322,9 @@ export async function deleteConversation(userSub: string, conversationId: string
     }
     cursor = page.cursor;
   } while (cursor);
+  for (const p of pointers) {
+    await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: p.PK, SK: p.SK } }));
+  }
 }
 
 export async function appendMessage(args: {
@@ -369,4 +393,128 @@ function decodeCursor(cursor: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * NF-F-4 phase 1: public share-token persistence.
+ *
+ * One canonical row per minted token at PK=`SHARE#<token>` SK=`DETAIL` —
+ * public GETs hit it directly, no userSub lookup. `expiresAt` is a DDB
+ * native TTL attribute (30-day window from mint) so old rows self-expire
+ * without a cron. Revocation is a separate field rather than a delete so
+ * support can still grep CloudWatch for the token if abuse is reported
+ * after revocation.
+ *
+ * To cascade-revoke on conversation delete (spec §7) without adding a new
+ * GSI, we ALSO write a tiny pointer row at PK=`CONV#<id>` SK=`SHARE#<token>`
+ * on every mint. `deleteConversation` already drains every CONV# row, so
+ * pointers ride that path; the canonical SHARE# rows get marked revoked
+ * via the pointer's `token` field.
+ */
+export type StoredShare = {
+  PK: string; // SHARE#<token>
+  SK: string; // DETAIL
+  ownerSub: string;
+  conversationId: string;
+  createdAt: string;
+  expiresAt: number; // epoch seconds, DDB native TTL
+  revokedAt?: string;
+};
+
+type StoredSharePointer = {
+  PK: string; // CONV#<conversationId>
+  SK: string; // SHARE#<token>
+  token: string;
+  expiresAt: number;
+};
+
+const SHARE_RETENTION_SECONDS = 30 * 24 * 3600;
+
+export async function saveShare(args: {
+  token: string;
+  ownerSub: string;
+  conversationId: string;
+}): Promise<StoredShare> {
+  const now = new Date().toISOString();
+  const expiresAt = Math.floor(Date.now() / 1000) + SHARE_RETENTION_SECONDS;
+  const item: StoredShare = {
+    PK: `SHARE#${args.token}`,
+    SK: 'DETAIL',
+    ownerSub: args.ownerSub,
+    conversationId: args.conversationId,
+    createdAt: now,
+    expiresAt,
+  };
+  const pointer: StoredSharePointer = {
+    PK: `CONV#${args.conversationId}`,
+    SK: `SHARE#${args.token}`,
+    token: args.token,
+    expiresAt,
+  };
+  // Two PutCommands rather than TransactWriteCommand: the pointer is a
+  // best-effort index, never read for authorization. If the pointer write
+  // fails the user still has a valid token; the only consequence is that
+  // a future cascade-revoke might miss it, in which case TTL still cleans
+  // it up after 30 days.
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: item }));
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: pointer }));
+  return item;
+}
+
+export async function getShare(token: string): Promise<StoredShare | null> {
+  const res = await ddb.send(
+    new GetCommand({
+      TableName: TABLE,
+      Key: { PK: `SHARE#${token}`, SK: 'DETAIL' },
+    }),
+  );
+  return (res.Item as StoredShare | undefined) ?? null;
+}
+
+/**
+ * Mark a share token revoked. Idempotent — re-revoking is a no-op.
+ * Returns false if the token doesn't exist OR the caller doesn't own
+ * it (caller maps both to 404 to avoid leaking existence).
+ */
+export async function revokeShare(token: string, ownerSub: string): Promise<boolean> {
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `SHARE#${token}`, SK: 'DETAIL' },
+        UpdateExpression: 'SET revokedAt = if_not_exists(revokedAt, :now)',
+        ConditionExpression: 'attribute_exists(PK) AND ownerSub = :owner',
+        ExpressionAttributeValues: {
+          ':now': new Date().toISOString(),
+          ':owner': ownerSub,
+        },
+      }),
+    );
+    return true;
+  } catch (e) {
+    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
+      return false;
+    }
+    throw e;
+  }
+}
+
+/**
+ * Spec §7: cascade-revoke when the owner deletes the conversation. Queries
+ * the co-located pointer rows and stamps revokedAt on each canonical share.
+ */
+export async function listSharePointersForConversation(
+  conversationId: string,
+): Promise<StoredSharePointer[]> {
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: TABLE,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+      ExpressionAttributeValues: {
+        ':pk': `CONV#${conversationId}`,
+        ':prefix': 'SHARE#',
+      },
+    }),
+  );
+  return (res.Items ?? []) as StoredSharePointer[];
 }
