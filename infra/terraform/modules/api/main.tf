@@ -44,9 +44,16 @@ data "aws_iam_policy_document" "runtime" {
     ]
   }
   statement {
-    sid       = "Secrets"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [var.anthropic_secret_arn, var.portal_secret_arn]
+    sid     = "Secrets"
+    actions = ["secretsmanager:GetSecretValue"]
+    # NF PWA-5 phase 2: VAPID private key joins the secrets list only when
+    # the operator has provisioned it. compact() drops empty strings so the
+    # IAM policy doesn't grant access to an ARN that doesn't exist yet.
+    resources = compact([
+      var.anthropic_secret_arn,
+      var.portal_secret_arn,
+      var.vapid_private_secret_arn,
+    ])
   }
 }
 
@@ -100,6 +107,10 @@ locals {
     # Lambda's GET /push/vapid-public-key returns 503 when this is empty,
     # which the frontend interprets as "feature disabled".
     VAPID_PUBLIC_KEY = var.vapid_public_key
+    # NF PWA-5 phase 2: secret name (not ARN) — getSecretString() in the
+    # Lambda treats a missing/empty value as "feature off" and skips the
+    # push fanout entirely. Safe to deploy with default "".
+    VAPID_PRIVATE_SECRET_ID = var.vapid_private_secret_name
   }
 }
 
