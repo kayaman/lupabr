@@ -796,6 +796,24 @@ textarea {
     opacity: 0.3;
   }
 }
+/* NF PWA-2 phase 2: while online + outbox draining, soften the banner to
+   a "neutral progress" tone (azul ink on paper) so it doesn't read as an
+   error. */
+.offline-banner-syncing {
+  background: var(--paper-100);
+  color: var(--azul-700);
+  border-bottom-color: var(--paper-300);
+}
+.offline-banner-syncing .offline-dot {
+  background: var(--azul-700);
+}
+/* NF PWA-2 phase 2: queued-ask placeholder rendered in place of the
+   assistant turn until the outbox drains. Same vertical rhythm as a
+   real answer body so the layout doesn't jump on swap. */
+.queued-placeholder {
+  color: var(--ink-500);
+  font-style: italic;
+}
 
 /* NF PWA-5: opt-in card for browser push notifications. Same shape as the
    iOS install hint but with two action buttons (Permitir / Agora não).
