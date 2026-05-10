@@ -16,7 +16,6 @@ export type ErrorCode =
   | 'model_unavailable'
   | 'data_unavailable'
   | 'phone_not_verified'
-  | 'not_in_allowlist'
   | 'not_admin'
   | 'rate_limited'
   | 'feature_unavailable'
@@ -61,11 +60,6 @@ const CATALOG: Catalog = {
   phone_not_verified: {
     httpStatus: 403,
     message: 'Verifique seu telefone para continuar.',
-  },
-  not_in_allowlist: {
-    httpStatus: 403,
-    message:
-      'Este email ou telefone não está na lista de acesso autorizado. Entre em contato para solicitar acesso.',
   },
   not_admin: {
     httpStatus: 403,

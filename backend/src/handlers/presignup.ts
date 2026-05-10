@@ -1,7 +1,7 @@
 import type { PreSignUpTriggerEvent, PreSignUpTriggerHandler } from 'aws-lambda';
 import { isAdmin } from '../lib/admin';
-import { isE164 } from '../lib/allowlist';
 import { Logger } from '../lib/log';
+import { isE164 } from '../lib/validate';
 
 /**
  * Cognito PreSignUp trigger. Lupa is in admin-only beta — only emails listed
