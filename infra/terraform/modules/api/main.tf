@@ -565,6 +565,14 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = 20
     throttling_rate_limit  = 10
   }
+
+  # API Gateway rejects an UpdateStage that references a route_key the
+  # service can't yet see. Without this explicit edge, Terraform schedules
+  # the route creation and the stage update in parallel and the latter
+  # races ahead — see the failed apply on PR #51 (run 25640405875). The
+  # route_key string in route_settings doesn't create an interpolation
+  # dependency, so we have to spell it out.
+  depends_on = [aws_apigatewayv2_route.share_get]
 }
 
 resource "aws_lambda_permission" "ask" {
