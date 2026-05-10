@@ -59,9 +59,19 @@
   --amarelo-200: #fdedb1;
   --amarelo-100: #fef6da;
 
-  /* Legacy amber-* aliases — map onto amarelo-* */
-  --amber-900: var(--amarelo-900);
-  --amber-700: var(--amarelo-700);
+  /* CANNABIS — leafy green replacement for the dark mustard end of the
+     amarelo scale. Warmer/yellower than --verde-* (flag forest green) so
+     the two palettes stay visually distinct. Used wherever amarelo-700+
+     was reading as mustard rather than as a "warning/stale" semantic. */
+  --cannabis-900: #14260a;
+  --cannabis-800: #1f3f12;
+  --cannabis-700: #3d7a23;
+
+  /* Legacy amber-* aliases — bright shades still map onto amarelo-*;
+     dark shades now resolve to cannabis-* so old call sites pick up the
+     new hue without further edits. */
+  --amber-900: var(--cannabis-900);
+  --amber-700: var(--cannabis-700);
   --amber-600: var(--amarelo-600);
   --amber-500: var(--amarelo-500);
   --amber-400: var(--amarelo-400);
@@ -121,7 +131,7 @@
   --fg-on-azul: var(--branco);
   --fg-on-ink: var(--branco); /* legacy */
   --fg-accent: var(--verde-700);
-  --fg-highlight: var(--amarelo-700);
+  --fg-highlight: var(--cannabis-700);
   --fg-link: var(--azul-700);
 
   --border-subtle: var(--azul-200);

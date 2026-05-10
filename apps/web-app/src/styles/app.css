@@ -257,7 +257,7 @@ textarea {
 }
 .side-star:hover,
 .side-star.on:hover {
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
 }
 .side-folder:hover,
 .side-folder.on:hover {
@@ -355,7 +355,7 @@ textarea {
 }
 .answer .body em.cite {
   font-style: normal;
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
   font-weight: 500;
   cursor: pointer;
 }
@@ -483,7 +483,7 @@ textarea {
 }
 .line-chart-axis .tick-accent .tick-label,
 .line-chart-axis .tick-accent .tick-value {
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
 }
 
 /* NF-C-1: follow-up suggestion chips below the answer toolbar */
@@ -662,7 +662,7 @@ textarea {
   opacity: 1;
 }
 .block-export-btn:hover {
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
   border-color: var(--amarelo-500);
 }
 .block-export-btn:disabled {
@@ -756,8 +756,8 @@ textarea {
 }
 .gloss:hover,
 .gloss:focus {
-  text-decoration-color: var(--amarelo-700);
-  color: var(--amarelo-700);
+  text-decoration-color: var(--cannabis-700);
+  color: var(--cannabis-700);
 }
 
 /* NF PWA-2: offline banner. Sticky at the top so it doesn't compete with
@@ -1290,7 +1290,7 @@ textarea {
 }
 .source .num {
   font: 600 11px / 1 var(--font-mono);
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
 }
 .source .date {
   font: 500 10px / 1 var(--font-mono);
@@ -1318,7 +1318,7 @@ textarea {
 }
 .source-button:hover,
 .source-button:focus-visible {
-  border-color: var(--amarelo-700);
+  border-color: var(--cannabis-700);
   outline: none;
 }
 .source-button:focus-visible {
@@ -1375,7 +1375,7 @@ textarea {
 }
 .source-drawer-num {
   font: 700 14px / 1 var(--font-mono);
-  color: var(--amarelo-700);
+  color: var(--cannabis-700);
 }
 .source-drawer-kind {
   font: 600 10px / 1 var(--font-mono);
@@ -1489,7 +1489,7 @@ textarea {
 }
 .source-drawer-related-item:hover,
 .source-drawer-related-item:focus-visible {
-  border-color: var(--amarelo-700);
+  border-color: var(--cannabis-700);
   background: var(--paper-100);
   outline: none;
 }
