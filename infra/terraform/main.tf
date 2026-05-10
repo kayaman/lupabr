@@ -1,13 +1,88 @@
+locals {
+  # IX-2: tags applied to every resource. The base set is project-wide and
+  # `Component` is layered on top per aliased provider below so Cost Explorer
+  # / Budgets can slice by either Project or Component.
+  base_tags = {
+    Project    = var.project
+    Stage      = var.stage
+    ManagedBy  = "terraform"
+    CostCenter = var.cost_center
+    Owner      = var.owner
+  }
+}
+
+# IX-2 phase 1: default provider — used for any root-level resources we
+# create directly (the wildcard ACM cert + Route 53 validation records).
+# Those carry the base tags only, no Component.
 provider "aws" {
   region = var.region
   default_tags {
-    tags = {
-      Project    = var.project
-      Stage      = var.stage
-      ManagedBy  = "terraform"
-      CostCenter = var.cost_center
-      Owner      = var.owner
-    }
+    tags = local.base_tags
+  }
+}
+
+# IX-2 phase 2: per-component aliased providers. Each module is wired to one
+# of these via its `providers = {}` block so every resource it owns
+# automatically picks up `Component = <name>`. The aliases here mirror the
+# logical components a finance reviewer would expect to slice spending by.
+#
+# Why aliased providers instead of per-resource `tags = merge(...)`: keeps
+# the modules themselves Component-agnostic — no module needs to know its
+# own name, and a future re-shuffle (e.g., splitting `data` into `ddb` and
+# `s3-state`) only edits this file.
+provider "aws" {
+  alias  = "api"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "api" })
+  }
+}
+
+provider "aws" {
+  alias  = "auth"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "auth" })
+  }
+}
+
+provider "aws" {
+  alias  = "data"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "data" })
+  }
+}
+
+provider "aws" {
+  alias  = "marketing"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "static-site-marketing" })
+  }
+}
+
+provider "aws" {
+  alias  = "web_app"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "static-site-web-app" })
+  }
+}
+
+provider "aws" {
+  alias  = "cost"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "cost" })
+  }
+}
+
+provider "aws" {
+  alias  = "ci"
+  region = var.region
+  default_tags {
+    tags = merge(local.base_tags, { Component = "ci" })
   }
 }
 
@@ -62,7 +137,8 @@ data "aws_secretsmanager_secret" "portal" {
 # (lupabr.com) has at least one DNS A record. The marketing CloudFront alias
 # provides that, so auth must be created after marketing.
 module "auth" {
-  source = "./modules/auth"
+  source    = "./modules/auth"
+  providers = { aws = aws.auth }
 
   project              = var.project
   stage                = var.stage
@@ -79,7 +155,8 @@ module "auth" {
 
 # ---- DynamoDB ----
 module "data" {
-  source = "./modules/data"
+  source    = "./modules/data"
+  providers = { aws = aws.data }
 
   project = var.project
   stage   = var.stage
@@ -87,7 +164,8 @@ module "data" {
 
 # ---- Backend Lambdas + HTTP API ----
 module "api" {
-  source = "./modules/api"
+  source    = "./modules/api"
+  providers = { aws = aws.api }
 
   project               = var.project
   stage                 = var.stage
@@ -109,7 +187,8 @@ module "api" {
 
 # ---- Static sites ----
 module "marketing" {
-  source = "./modules/static-site"
+  source    = "./modules/static-site"
+  providers = { aws = aws.marketing }
 
   project      = var.project
   stage        = var.stage
@@ -122,7 +201,8 @@ module "marketing" {
 }
 
 module "web_app" {
-  source = "./modules/static-site"
+  source    = "./modules/static-site"
+  providers = { aws = aws.web_app }
 
   project      = var.project
   stage        = var.stage
@@ -136,7 +216,8 @@ module "web_app" {
 
 # ---- GitHub OIDC role for path-filtered deploy workflows ----
 module "github_oidc_role" {
-  source = "./modules/github-oidc-role"
+  source    = "./modules/github-oidc-role"
+  providers = { aws = aws.ci }
 
   project                    = var.project
   github_owner               = var.github_owner
@@ -159,7 +240,8 @@ resource "aws_lambda_permission" "cognito_invoke_presignup" {
 
 # ---- IX-1: AWS Budgets cost alerts ----
 module "cost" {
-  source = "./modules/cost"
+  source    = "./modules/cost"
+  providers = { aws = aws.cost }
 
   project     = var.project
   stage       = var.stage

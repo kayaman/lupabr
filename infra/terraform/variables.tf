@@ -46,8 +46,9 @@ variable "alert_email" {
 }
 
 # IX-2: cost-allocation tags. Activate in Billing console → Cost allocation
-# tags → user-defined → check `CostCenter`, `Owner` (and `Component` after the
-# follow-up PR) to make them queryable in Cost Explorer / Budgets.
+# tags → user-defined → check `CostCenter`, `Owner`, and `Component` to make
+# them queryable in Cost Explorer / Budgets. Phase 2 (this PR) layers
+# `Component` on per-module via aliased aws providers in main.tf.
 variable "cost_center" {
   type        = string
   description = "Cost-allocation tag applied to every resource via default_tags"
