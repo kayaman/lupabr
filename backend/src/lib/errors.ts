@@ -17,6 +17,8 @@ export type ErrorCode =
   | 'data_unavailable'
   | 'phone_not_verified'
   | 'not_in_allowlist'
+  | 'not_admin'
+  | 'rate_limited'
   | 'feature_unavailable'
   | 'internal';
 
@@ -64,6 +66,15 @@ const CATALOG: Catalog = {
     httpStatus: 403,
     message:
       'Este email ou telefone não está na lista de acesso autorizado. Entre em contato para solicitar acesso.',
+  },
+  not_admin: {
+    httpStatus: 403,
+    message:
+      'Lupa está em beta privado. Entre na lista de espera em lupabr.com para ser notificado quando abrir.',
+  },
+  rate_limited: {
+    httpStatus: 429,
+    message: 'Muitas tentativas. Tente novamente mais tarde.',
   },
   feature_unavailable: {
     httpStatus: 503,

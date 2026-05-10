@@ -15,6 +15,7 @@ const handlers = [
   { name: 'conversations', entry: 'src/handlers/conversations.ts' },
   { name: 'presignup', entry: 'src/handlers/presignup.ts' },
   { name: 'trending', entry: 'src/handlers/trending.ts' },
+  { name: 'waitlist', entry: 'src/handlers/waitlist.ts' },
 ];
 
 for (const h of handlers) {

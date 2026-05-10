@@ -13,6 +13,7 @@
     "@anthropic-ai/sdk": "0.30.1",
     "@aws-sdk/client-dynamodb": "3.658.1",
     "@aws-sdk/client-secrets-manager": "3.658.1",
+    "@aws-sdk/client-sns": "3.658.1",
     "@aws-sdk/lib-dynamodb": "3.658.1",
     "ulid": "2.3.0",
     "zod": "^4.4.3"

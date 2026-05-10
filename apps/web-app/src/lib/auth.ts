@@ -78,6 +78,22 @@ export async function getCurrentUserOrNull() {
   }
 }
 
+/**
+ * Read the `email` claim from the current ID token. Used by the App shell
+ * to decide whether to show the chat UI or the "logged in but not admin"
+ * waitlist variant.
+ */
+export async function getCurrentEmail(): Promise<string | null> {
+  try {
+    const session = await fetchAuthSession();
+    const claims = session.tokens?.idToken?.payload;
+    const e = claims?.email;
+    return typeof e === 'string' ? e : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function login() {
   await signInWithRedirect();
 }

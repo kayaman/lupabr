@@ -13,6 +13,8 @@ import { PushOptIn } from './components/PushOptIn';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { UpdateToast } from './components/UpdateToast';
+import { WaitlistGate } from './components/WaitlistGate';
+import { isAdmin } from './lib/admin';
 import {
   AuthExpiredError,
   QuotaExceededError,
@@ -23,7 +25,7 @@ import {
   setConversationStarred,
   simplifyAnswer,
 } from './lib/api';
-import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
+import { getCurrentEmail, getCurrentUserOrNull, login, logout, onAuthEvent } from './lib/auth';
 import {
   type CognitoCallbackError,
   clearCallbackError,
@@ -144,6 +146,7 @@ const SAMPLE: ConversationState = {
 
 export function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const navigate = useNavigate();
   const [convo, setConvo] = useState<ConversationState>(SAMPLE);
   const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
@@ -155,14 +158,25 @@ export function App() {
   );
 
   useEffect(() => {
-    void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+    const resolve = async () => {
+      const u = await getCurrentUserOrNull();
+      if (u === null) {
+        setAuthed(false);
+        setEmail(null);
+        return;
+      }
+      setAuthed(true);
+      setEmail(await getCurrentEmail());
+    };
+    void resolve();
     clearCallbackError();
 
     return onAuthEvent((event) => {
       if (event === 'signInWithRedirect' || event === 'signedIn') {
-        void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+        void resolve();
       } else if (event === 'signInWithRedirect_failure' || event === 'signedOut') {
         setAuthed(false);
+        setEmail(null);
       }
     });
   }, []);
@@ -480,6 +494,35 @@ export function App() {
       .replace(/^-+|-+$/g, '')
       .slice(0, 40);
   }, [convo.question]);
+
+  // Admin-only beta: unauthenticated visitors land on the waitlist instead
+  // of the chat shell. While `authed` is null we render nothing so we don't
+  // flash either UI before the session check resolves. Authenticated
+  // non-admins get a "logged in but no access yet" variant so they don't
+  // see a broken chat shell whose every /ask call would 403.
+  if (authed === false) {
+    return (
+      <>
+        {callbackError && (
+          <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
+        )}
+        <WaitlistGate />
+      </>
+    );
+  }
+  if (authed === null) {
+    return <div className="app" />;
+  }
+  if (!isAdmin(email)) {
+    return (
+      <>
+        {callbackError && (
+          <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
+        )}
+        <WaitlistGate {...(email ? { signedInEmail: email } : {})} onLogout={() => void logout()} />
+      </>
+    );
+  }
 
   return (
     <div className="app">
