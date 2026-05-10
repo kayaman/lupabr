@@ -82,4 +82,7 @@ export type ChatTurn =
       followUps?: string[];
       // NF-A-3: optional 1-sentence "por que isso importa" framer.
       lede?: string;
+      // NF PWA-2 phase 2: placeholder shown for an /ask the user submitted
+      // while offline. Replaced with the real answer once the outbox drains.
+      queued?: boolean;
     };
