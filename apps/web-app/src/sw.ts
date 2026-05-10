@@ -98,6 +98,14 @@ self.addEventListener('push', (event) => {
     tag: data.url || 'lupa-brasil',
     ...(data.url ? { data: { url: data.url } } : {}),
   };
+  // NF PWA-5 phase 3: light up the OS badge alongside the notification.
+  // No counter — `setAppBadge()` with no argument shows just the dot, which
+  // is enough for "you have something". App.tsx clears it on visibility.
+  // The Badging API is a WorkerNavigator member; types ship with TS DOM lib.
+  const nav = self.navigator as Navigator & { setAppBadge?: () => Promise<void> };
+  if (typeof nav.setAppBadge === 'function') {
+    void nav.setAppBadge();
+  }
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

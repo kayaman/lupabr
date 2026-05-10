@@ -185,6 +185,22 @@ export function App() {
     document.title = convo.question ? `${convo.question} · Lupa Brasil` : 'Lupa Brasil — Web App';
   }, [convo.question]);
 
+  // NF PWA-5 phase 3: clear the OS badge when the user focuses the tab.
+  // The SW sets the badge from the `push` handler (sw.ts) — clearing here
+  // means the dot stays exactly until the user looks at the app, which is
+  // the entire point of having a badge in the first place. Also fire once
+  // on mount so a hard refresh while focused doesn't leave a stale dot.
+  useEffect(() => {
+    const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+    if (typeof nav.clearAppBadge !== 'function') return;
+    const clear = () => {
+      if (!document.hidden) void nav.clearAppBadge?.();
+    };
+    clear();
+    document.addEventListener('visibilitychange', clear);
+    return () => document.removeEventListener('visibilitychange', clear);
+  }, []);
+
   // NF PWA-4: Web Share Target receive. Manifest declares share_target with
   // params {title, text → ask, url}. Combine into a single seed and stash in
   // sessionStorage so the Composer's draft restore picks it up on first paint.
