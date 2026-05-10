@@ -8,7 +8,6 @@ import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
 import { IosInstallHint } from './components/IosInstallHint';
 import { OfflineBanner } from './components/OfflineBanner';
-import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { PushOptIn } from './components/PushOptIn';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
@@ -540,148 +539,146 @@ export function App() {
       <IosInstallHint />
       {authed && <PushOptIn />}
       <Header />
-      <PhoneVerifyGate>
-        <div className="app-main">
-          <Sidebar
-            conversations={history}
-            onNew={handleNew}
-            onStar={handleStar}
-            onCollection={handleCollection}
-          />
-          <main className="convo">
-            {showEmpty ? (
-              <EmptyState onPick={handleSend} />
-            ) : (
-              <>
-                <div className="convo-head">
-                  <div>
-                    <div className="title">{conversationTitle}</div>
-                  </div>
-                  <div className="meta">
-                    {convo.sources.length} fontes · {convo.asOf}
-                  </div>
+      <div className="app-main">
+        <Sidebar
+          conversations={history}
+          onNew={handleNew}
+          onStar={handleStar}
+          onCollection={handleCollection}
+        />
+        <main className="convo">
+          {showEmpty ? (
+            <EmptyState onPick={handleSend} />
+          ) : (
+            <>
+              <div className="convo-head">
+                <div>
+                  <div className="title">{conversationTitle}</div>
                 </div>
-                <div className="convo-body">
-                  {convo.turns.map((turn, i) =>
-                    turn.role === 'user' ? (
-                      <div className="turn" key={i}>
-                        <div className="who">Você</div>
-                        <div className="bubble-user-wrap">
-                          <div className="bubble-user">{turn.text}</div>
-                        </div>
+                <div className="meta">
+                  {convo.sources.length} fontes · {convo.asOf}
+                </div>
+              </div>
+              <div className="convo-body">
+                {convo.turns.map((turn, i) =>
+                  turn.role === 'user' ? (
+                    <div className="turn" key={i}>
+                      <div className="who">Você</div>
+                      <div className="bubble-user-wrap">
+                        <div className="bubble-user">{turn.text}</div>
                       </div>
-                    ) : (
-                      <div className="turn" key={i}>
-                        <div className="who">
-                          <span className="dot-amber" /> Lupa
-                        </div>
-                        <Answer
-                          streaming={!!turn.streaming}
-                          asOf={convo.asOf}
-                          {...(turn.followUps ? { followUps: turn.followUps } : {})}
-                          {...(() => {
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
-                            return lede ? { lede } : {};
-                          })()}
-                          onFollowUp={handleSend}
-                          onCopy={() => {
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            handleCopyTurn(
-                              active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
-                              active ? simplifiedByTurn[i]?.lede : turn.lede,
-                            );
-                          }}
-                          onRetry={handleRetry}
-                          onFeedback={(k) => handleFeedback(i, k)}
-                          {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
-                          onSimplify={() => handleSimplify(i)}
-                          {...(simplifiedActive[i] ? { simplified: true } : {})}
-                          {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
-                          speakable={(() => {
-                            // NF PWA-4: text the "Ouvir" button reads aloud.
-                            // Lede + lead + body, simplified version when active.
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
-                            const blocks = active
-                              ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
-                              : turn.blocks;
-                            const text = blocks
-                              .filter((b) => b.kind === 'lead' || b.kind === 'body')
-                              .map((b) => (b.kind === 'lead' || b.kind === 'body' ? b.text : ''))
-                              .join(' ');
-                            return [lede, text].filter(Boolean).join(' ');
-                          })()}
-                          sharePayload={(() => {
-                            const lead = turn.blocks.find((b) => b.kind === 'lead');
-                            const callout = turn.blocks.find((b) => b.kind === 'callout');
-                            return buildShareText({
-                              question: convo.question ?? '',
-                              ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
-                              ...(callout && callout.kind === 'callout'
-                                ? { callout: { number: callout.number, label: callout.label } }
-                                : {}),
-                            });
-                          })()}
-                          {...(() => {
-                            const callout = turn.blocks.find((b) => b.kind === 'callout');
-                            if (!callout || callout.kind !== 'callout') return {};
-                            const lead = turn.blocks.find((b) => b.kind === 'lead');
-                            const topSource = convo.sources[0]?.url;
-                            return {
-                              cardData: {
-                                eyebrow: callout.eyebrow,
-                                number: callout.number,
-                                label: callout.label,
-                                ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
-                                ...(topSource ? { topSource } : {}),
-                              },
-                            };
-                          })()}
-                        >
-                          {(simplifiedActive[i] && simplifiedByTurn[i]
-                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
-                            : turn.blocks
-                          ).map((b, j) =>
-                            renderBlock(b, j, {
-                              ...(topicSlug ? { topicSlug } : {}),
-                              onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
-                            }),
-                          )}
-                        </Answer>
-                      </div>
-                    ),
-                  )}
-                  {pending && (
-                    <div className="turn">
+                    </div>
+                  ) : (
+                    <div className="turn" key={i}>
                       <div className="who">
                         <span className="dot-amber" /> Lupa
                       </div>
-                      <div className="loading-dots">
-                        <span /> <span /> <span />
-                      </div>
+                      <Answer
+                        streaming={!!turn.streaming}
+                        asOf={convo.asOf}
+                        {...(turn.followUps ? { followUps: turn.followUps } : {})}
+                        {...(() => {
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                          return lede ? { lede } : {};
+                        })()}
+                        onFollowUp={handleSend}
+                        onCopy={() => {
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          handleCopyTurn(
+                            active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
+                            active ? simplifiedByTurn[i]?.lede : turn.lede,
+                          );
+                        }}
+                        onRetry={handleRetry}
+                        onFeedback={(k) => handleFeedback(i, k)}
+                        {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
+                        onSimplify={() => handleSimplify(i)}
+                        {...(simplifiedActive[i] ? { simplified: true } : {})}
+                        {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
+                        speakable={(() => {
+                          // NF PWA-4: text the "Ouvir" button reads aloud.
+                          // Lede + lead + body, simplified version when active.
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                          const blocks = active
+                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                            : turn.blocks;
+                          const text = blocks
+                            .filter((b) => b.kind === 'lead' || b.kind === 'body')
+                            .map((b) => (b.kind === 'lead' || b.kind === 'body' ? b.text : ''))
+                            .join(' ');
+                          return [lede, text].filter(Boolean).join(' ');
+                        })()}
+                        sharePayload={(() => {
+                          const lead = turn.blocks.find((b) => b.kind === 'lead');
+                          const callout = turn.blocks.find((b) => b.kind === 'callout');
+                          return buildShareText({
+                            question: convo.question ?? '',
+                            ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                            ...(callout && callout.kind === 'callout'
+                              ? { callout: { number: callout.number, label: callout.label } }
+                              : {}),
+                          });
+                        })()}
+                        {...(() => {
+                          const callout = turn.blocks.find((b) => b.kind === 'callout');
+                          if (!callout || callout.kind !== 'callout') return {};
+                          const lead = turn.blocks.find((b) => b.kind === 'lead');
+                          const topSource = convo.sources[0]?.url;
+                          return {
+                            cardData: {
+                              eyebrow: callout.eyebrow,
+                              number: callout.number,
+                              label: callout.label,
+                              ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                              ...(topSource ? { topSource } : {}),
+                            },
+                          };
+                        })()}
+                      >
+                        {(simplifiedActive[i] && simplifiedByTurn[i]
+                          ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                          : turn.blocks
+                        ).map((b, j) =>
+                          renderBlock(b, j, {
+                            ...(topicSlug ? { topicSlug } : {}),
+                            onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
+                          }),
+                        )}
+                      </Answer>
                     </div>
-                  )}
-                  {error && (
-                    <div className="turn">
-                      <div className="who">Erro</div>
-                      <div className="body" style={{ color: 'var(--negative-700)' }}>
-                        {error}
-                      </div>
+                  ),
+                )}
+                {pending && (
+                  <div className="turn">
+                    <div className="who">
+                      <span className="dot-amber" /> Lupa
                     </div>
-                  )}
-                </div>
-              </>
-            )}
-            <Composer onSend={handleSend} disabled={pending} />
-          </main>
-          <Sources
-            sources={convo.sources}
-            {...(convo.question ? { onRefresh: handleRetry } : {})}
-            {...(pending ? { refreshing: true } : {})}
-          />
-        </div>
-      </PhoneVerifyGate>
+                    <div className="loading-dots">
+                      <span /> <span /> <span />
+                    </div>
+                  </div>
+                )}
+                {error && (
+                  <div className="turn">
+                    <div className="who">Erro</div>
+                    <div className="body" style={{ color: 'var(--negative-700)' }}>
+                      {error}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          <Composer onSend={handleSend} disabled={pending} />
+        </main>
+        <Sources
+          sources={convo.sources}
+          {...(convo.question ? { onRefresh: handleRetry } : {})}
+          {...(pending ? { refreshing: true } : {})}
+        />
+      </div>
     </div>
   );
 }

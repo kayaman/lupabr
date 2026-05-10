@@ -20,6 +20,7 @@ vi.mock('@aws-sdk/client-dynamodb', () => ({
 import {
   RateLimitedError,
   addToWaitlist,
+  hashIp,
   incrementIpRate,
   isLikelyEmail,
   normalizeEmail,
@@ -113,7 +114,7 @@ describe('addToWaitlist', () => {
 });
 
 describe('incrementIpRate', () => {
-  it('returns count on success', async () => {
+  it('returns count on success and uses a hashed IP in the partition key', async () => {
     mockSend.mockResolvedValueOnce({ Attributes: { count: 3 } });
     const out = await incrementIpRate('1.2.3.4', 10);
     expect(out).toEqual({ count: 3 });
@@ -121,7 +122,10 @@ describe('incrementIpRate', () => {
       Key: { PK: string; SK: string };
       ExpressionAttributeValues: Record<string, unknown>;
     };
-    expect(arg.Key.PK).toBe('WLRATE#1.2.3.4');
+    expect(arg.Key.PK).toBe(`WLRATE#${hashIp('1.2.3.4')}`);
+    // Sanity: never the raw IP.
+    expect(arg.Key.PK).not.toContain('1.2.3.4');
+    expect(arg.Key.PK).toMatch(/^WLRATE#[0-9a-f]{16}$/);
     expect(arg.Key.SK).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(arg.ExpressionAttributeValues[':limit']).toBe(10);
   });
@@ -131,5 +135,13 @@ describe('incrementIpRate', () => {
     err.name = 'ConditionalCheckFailedException';
     mockSend.mockRejectedValueOnce(err);
     await expect(incrementIpRate('9.9.9.9', 5)).rejects.toBeInstanceOf(RateLimitedError);
+  });
+});
+
+describe('hashIp', () => {
+  it('is deterministic and 16 hex chars', () => {
+    expect(hashIp('1.2.3.4')).toBe(hashIp('1.2.3.4'));
+    expect(hashIp('1.2.3.4')).toMatch(/^[0-9a-f]{16}$/);
+    expect(hashIp('1.2.3.4')).not.toBe(hashIp('5.6.7.8'));
   });
 });

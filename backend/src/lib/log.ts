@@ -74,6 +74,8 @@ const PII_KEYS = new Set([
   'givenName',
   'familyName',
   'phoneNumber',
+  'ip',
+  'userAgent',
 ]);
 
 function redact(fields: Record<string, unknown>): Record<string, unknown> {

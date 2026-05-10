@@ -51,13 +51,11 @@ export const handler = async (
   if (!sub) return err('auth');
   // Admin-only beta: same gate as /ask. Defense-in-depth — non-admin
   // users can't list/read/delete old conversations or push subs even with
-  // a still-valid refresh token.
+  // a still-valid refresh token. Admins are trusted; phone verification is
+  // not enforced here since admin sign-up no longer requires a phone number.
   if (!isAdmin(email)) {
     log.warn('conversations rejected — not admin', { email });
     return err('not_admin');
-  }
-  if (claims?.phone_number_verified !== 'true' && claims?.phone_number_verified !== true) {
-    return err('phone_not_verified');
   }
 
   const id = event.pathParameters?.id;

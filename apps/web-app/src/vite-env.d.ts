@@ -15,6 +15,7 @@ interface ImportMetaEnv {
   readonly VITE_COGNITO_DOMAIN?: string;
   readonly VITE_AUTH_REDIRECT_SIGN_IN?: string;
   readonly VITE_AUTH_REDIRECT_SIGN_OUT?: string;
+  readonly VITE_ADMIN_EMAILS?: string;
 }
 
 interface ImportMeta {

@@ -280,6 +280,13 @@ resource "aws_iam_role_policy_attachment" "waitlist_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+# Required because the waitlist Lambda enables `tracing_config { mode = Active }`.
+# Without this, the X-Ray daemon can't deliver traces.
+resource "aws_iam_role_policy_attachment" "waitlist_xray" {
+  role       = aws_iam_role.waitlist.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
 data "aws_iam_policy_document" "waitlist_runtime" {
   statement {
     sid       = "DDBWaitlistWrite"

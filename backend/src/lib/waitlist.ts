@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { currentBRDate } from './quota';
@@ -6,9 +7,17 @@ import { currentBRDate } from './quota';
  * Public waitlist for closed-beta. Stored in the DDB single-table:
  *   PK = "WAITLIST", SK = normalized email
  * Per-IP rate limit counters share the table:
- *   PK = "WLRATE#<ip>", SK = "<YYYY-MM-DD>"  (BR-local day, matches quota.ts)
+ *   PK = "WLRATE#<sha256(ip)>", SK = "<YYYY-MM-DD>"  (BR-local day, matches quota.ts)
  * Both rows carry an `expiresAt` (epoch seconds) for DDB TTL.
+ *
+ * IPs are hashed before any storage / logging per LGPD — rate limiting works
+ * the same way (deterministic hash → same bucket per same IP).
  */
+
+/** SHA-256 truncated to 16 hex chars. Same shape as log.ts hashSub. */
+export function hashIp(ip: string): string {
+  return createHash('sha256').update(ip).digest('hex').slice(0, 16);
+}
 
 const TABLE = process.env.DDB_TABLE ?? 'lupabr-prod';
 const WAITLIST_TTL_DAYS = 365;
@@ -31,6 +40,7 @@ export type WaitlistInput = {
   email: string;
   name?: string;
   role?: string;
+  /** Will be hashed before storage. */
   ip?: string;
   userAgent?: string;
 };
@@ -72,9 +82,9 @@ export async function addToWaitlist(input: WaitlistInput): Promise<{ created: bo
     values[':role'] = input.role;
   }
   if (input.ip) {
-    setExprs.push('#ip = if_not_exists(#ip, :ip)');
-    names['#ip'] = 'ip';
-    values[':ip'] = input.ip;
+    setExprs.push('#ipHash = if_not_exists(#ipHash, :ipHash)');
+    names['#ipHash'] = 'ipHash';
+    values[':ipHash'] = hashIp(input.ip);
   }
   if (input.userAgent) {
     setExprs.push('#userAgent = if_not_exists(#userAgent, :userAgent)');
@@ -106,17 +116,19 @@ export class RateLimitedError extends Error {
 }
 
 /**
- * Atomic counter per (ip, BR-local day). Throws RateLimitedError when the
- * count would exceed `limit`. Mirrors lib/quota.ts and shares its day boundary.
+ * Atomic counter per (hashed IP, BR-local day). Throws RateLimitedError when
+ * the count would exceed `limit`. The IP is sha256-hashed before storage so
+ * raw addresses never enter DDB partition keys.
  */
 export async function incrementIpRate(ip: string, limit: number): Promise<{ count: number }> {
   const date = currentBRDate();
   const expiresAt = Math.floor(Date.now() / 1000) + RATE_LIMIT_TTL_DAYS * 24 * 3600;
+  const ipKey = hashIp(ip);
   try {
     const res = await ddb.send(
       new UpdateCommand({
         TableName: TABLE,
-        Key: { PK: `WLRATE#${ip}`, SK: date },
+        Key: { PK: `WLRATE#${ipKey}`, SK: date },
         UpdateExpression:
           'SET #count = if_not_exists(#count, :zero) + :one, #expiresAt = :expiresAt',
         ConditionExpression: 'attribute_not_exists(#count) OR #count < :limit',

@@ -27,7 +27,7 @@ type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
 const CATALOG: Catalog = {
   validation: {
     httpStatus: 400,
-    message: 'Pergunta inválida. Verifique o que enviou e tente novamente.',
+    message: 'Dados inválidos. Verifique o que enviou e tente novamente.',
   },
   auth: {
     httpStatus: 401,
