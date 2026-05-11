@@ -148,6 +148,54 @@ export async function getContratos(args: {
 }
 
 /**
+ * /ceis — Cadastro de Empresas Inidôneas e Suspensas (the federal "lista
+ * suja"). Companies and people that have been sanctioned and are
+ * provisionally barred from contracting with the União. Read this to
+ * answer "is the supplier of contract X on the blacklist?" — one of the
+ * single most story-worthy joins in the Portal.
+ *
+ * The Portal exposes /ceis with cpfCnpj or nome filters; both optional, but
+ * at least one is generally needed to keep the payload sane. The agent
+ * should pass the CNPJ from a previously-fetched contrato.fornecedor /
+ * empenho.favorecido row whenever it wants to cross-reference.
+ */
+const CeisEntrySchema = z.looseObject({
+  // Note: the API mixes CPF / CNPJ depending on the entry. Both are
+  // formatted strings.
+  cpfFormatado: z.string().optional(),
+  cnpjFormatado: z.string().optional(),
+  nomeInformado: z.string().optional(),
+  razaoSocial: z.string().optional(),
+  nomeFantasia: z.string().optional(),
+  dataInicioSancao: z.string().optional(),
+  dataFinalSancao: z.string().optional(),
+  orgaoSancionador: z
+    .looseObject({
+      nome: z.string().optional(),
+      siglaUf: z.string().optional(),
+      poder: z.string().optional(),
+    })
+    .optional(),
+  tipoSancao: z.looseObject({ descricao: z.string().optional() }).optional(),
+  fundamentacao: z.string().optional(),
+  detalhamento: z.string().optional(),
+});
+export type CeisEntry = z.infer<typeof CeisEntrySchema>;
+const CeisSchema = z.array(CeisEntrySchema);
+
+export async function getCeis(args: {
+  cpfCnpj?: string;
+  nome?: string;
+  pagina?: number;
+}): Promise<CeisEntry[]> {
+  return request('/ceis', CeisSchema, {
+    ...(args.cpfCnpj ? { cpfCnpj: args.cpfCnpj } : {}),
+    ...(args.nome ? { nome: args.nome } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /emendas — parliamentary amendments (earmarks) authored by deputies,
  * senators, and commissions. Each row pins a chunk of the federal budget to
  * a named author + function + locality, then exposes how much of it has been
