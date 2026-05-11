@@ -15,7 +15,6 @@ export type ErrorCode =
   | 'method_not_allowed'
   | 'model_unavailable'
   | 'data_unavailable'
-  | 'phone_not_verified'
   | 'not_admin'
   | 'rate_limited'
   | 'feature_unavailable'
@@ -58,10 +57,6 @@ const CATALOG: Catalog = {
   data_unavailable: {
     httpStatus: 502,
     message: 'O Portal da Transparência não respondeu a tempo. Tente novamente em instantes.',
-  },
-  phone_not_verified: {
-    httpStatus: 403,
-    message: 'Verifique seu telefone para continuar.',
   },
   not_admin: {
     httpStatus: 403,
