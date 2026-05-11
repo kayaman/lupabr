@@ -9,6 +9,7 @@ import { Header } from './components/Header';
 import { IosInstallHint } from './components/IosInstallHint';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PushOptIn } from './components/PushOptIn';
+import { ShareLinkDialog } from './components/ShareLinkDialog';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { UpdateToast } from './components/UpdateToast';
@@ -16,10 +17,13 @@ import { WaitlistGate } from './components/WaitlistGate';
 import { isAdmin } from './lib/admin';
 import {
   AuthExpiredError,
+  type OwnerShareItem,
   QuotaExceededError,
   ask,
   listConversations,
+  listShares,
   postFeedback,
+  revokeShare,
   setConversationCollection,
   setConversationStarred,
   simplifyAnswer,
@@ -167,6 +171,9 @@ export function App() {
   const [callbackError, setCallbackError] = useState<CognitoCallbackError | null>(() =>
     readCallbackError(),
   );
+  // NF-F-4 phase 2: owner-side public-share state.
+  const [shares, setShares] = useState<OwnerShareItem[]>([]);
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   useEffect(() => {
     const resolve = async () => {
@@ -260,6 +267,37 @@ export function App() {
     if (!authed) return;
     void refreshConversationList();
   }, [authed, refreshConversationList]);
+
+  // NF-F-4 phase 2: refresh the user's active share tokens. Backend returns
+  // [] when PUBLIC_LINKS_ENABLED is off, so the sidebar section stays hidden
+  // until the flag flips in production.
+  const refreshShares = useCallback(async () => {
+    try {
+      const items = await listShares();
+      setShares(items);
+    } catch {
+      // Silent — the sidebar section just stays hidden until the next refresh.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    void refreshShares();
+  }, [authed, refreshShares]);
+
+  const handleRevokeShare = useCallback(
+    async (conversationId: string, token: string) => {
+      // Optimistic: drop it from the sidebar immediately.
+      setShares((prev) => prev.filter((s) => s.token !== token));
+      try {
+        await revokeShare(conversationId, token);
+      } catch {
+        // Re-sync on failure so the user can retry.
+        void refreshShares();
+      }
+    },
+    [refreshShares],
+  );
 
   // NF PWA-2 phase 2: drain the /ask outbox on reconnect.
   //
@@ -705,6 +743,8 @@ export function App() {
           onNew={handleNew}
           onStar={handleStar}
           onCollection={handleCollection}
+          shares={shares}
+          onRevokeShare={handleRevokeShare}
         />
         <main className="convo">
           {showEmpty ? (
@@ -715,8 +755,25 @@ export function App() {
                 <div>
                   <div className="title">{conversationTitle}</div>
                 </div>
-                <div className="meta">
-                  {convo.sources.length} fontes · {convo.asOf}
+                <div className="convo-head-right">
+                  {convo.id && (
+                    <button
+                      className="tool-btn"
+                      type="button"
+                      onClick={() => setShareDialogOpen(true)}
+                      title="Compartilhar como link público"
+                      aria-label="Compartilhar como link público"
+                    >
+                      <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                      </svg>
+                      Link público
+                    </button>
+                  )}
+                  <div className="meta">
+                    {convo.sources.length} fontes · {convo.asOf}
+                  </div>
                 </div>
               </div>
               <div className="convo-body">
@@ -851,6 +908,35 @@ export function App() {
           {...(pending ? { refreshing: true } : {})}
         />
       </div>
+      {shareDialogOpen && convo.id && (
+        <ShareLinkDialog
+          conversationId={convo.id}
+          conversationLabel={conversationTitle}
+          existing={(() => {
+            const match = shares.find((s) => s.conversationId === convo.id);
+            return match
+              ? { token: match.token, url: match.url, expiresAt: match.expiresAt }
+              : null;
+          })()}
+          onClose={() => setShareDialogOpen(false)}
+          onMinted={(s) => {
+            setShares((prev) => [
+              {
+                token: s.token,
+                conversationId: convo.id as string,
+                conversationLabel: conversationTitle,
+                createdAt: new Date().toISOString(),
+                expiresAt: s.expiresAt,
+                url: s.url,
+              },
+              ...prev.filter((p) => p.token !== s.token),
+            ]);
+          }}
+          onRevoked={(token) => {
+            setShares((prev) => prev.filter((p) => p.token !== token));
+          }}
+        />
+      )}
     </div>
   );
 }

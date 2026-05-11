@@ -6,16 +6,26 @@ import { isAdmin } from '../lib/admin';
 import {
   deleteConversation,
   getConversation,
+  listActiveSharesByOwner,
   listConversationsByUser,
   listMessages,
   removePushSubscription,
+  revokeShare,
   saveFeedback,
   savePushSubscription,
+  saveShare,
   setConversationCollection,
   setConversationStar,
 } from '../lib/ddb';
 import { type ErrorCode, userFacingError } from '../lib/errors';
 import { Logger } from '../lib/log';
+import {
+  ShareQuotaExceededError,
+  incrementShareMintQuota,
+  isPlausibleShareToken,
+  looksLikeCPF,
+  mintShareToken,
+} from '../lib/share';
 import { isUlid } from '../lib/validate';
 
 const corsHeaders = {
@@ -29,9 +39,16 @@ function ok(statusCode: number, body: unknown): APIGatewayProxyStructuredResultV
   return { statusCode, headers: corsHeaders, body: JSON.stringify(body) };
 }
 
-function err(code: ErrorCode): APIGatewayProxyStructuredResultV2 {
-  const e = userFacingError(code);
-  return { statusCode: e.statusCode, headers: corsHeaders, body: JSON.stringify(e.body) };
+function err(
+  code: ErrorCode,
+  extra?: { headers?: Record<string, string> },
+): APIGatewayProxyStructuredResultV2 {
+  const e = userFacingError(code, extra);
+  return {
+    statusCode: e.statusCode,
+    headers: { ...corsHeaders, ...(e.headers ?? {}) },
+    body: JSON.stringify(e.body),
+  };
 }
 
 export const handler = async (
@@ -61,6 +78,31 @@ export const handler = async (
   const id = event.pathParameters?.id;
   // III-4: reject crafted ids at the boundary
   if (id !== undefined && !isUlid(id)) return err('validation');
+
+  // Hoisted: a handful of routes (push, share, shares list) need to
+  // path-discriminate before the id-keyed branches below.
+  const path = event.requestContext.http.path ?? event.rawPath ?? '';
+
+  // NF-F-4 phase 2: GET /shares — list the caller's active share tokens for
+  // the sidebar "Compartilhados" section. Gated behind the same feature flag
+  // as the rest of the public-link surface so a dark deploy keeps this
+  // returning 503 too.
+  if (method === 'GET' && !id && path.endsWith('/shares')) {
+    if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
+    const items = await listActiveSharesByOwner(sub);
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
+    return ok(
+      200,
+      items.map((s) => ({
+        token: s.token,
+        conversationId: s.conversationId,
+        conversationLabel: s.conversationLabel,
+        createdAt: s.createdAt,
+        expiresAt: s.expiresAt,
+        url: `${appOrigin}/c/${s.conversationId}?t=${s.token}`,
+      })),
+    );
+  }
 
   if (method === 'GET' && !id) {
     const items = await listConversationsByUser(sub);
@@ -190,7 +232,6 @@ export const handler = async (
 
   // NF PWA-5: push subscription endpoints. The conversation Lambda is the
   // user-state surface; we keep push state alongside stars/collections/feedback.
-  const path = event.requestContext.http.path ?? event.rawPath ?? '';
 
   // GET /push/vapid-public-key — returns the application server's public key
   // (or 503 if VAPID isn't configured yet, so the frontend can hide the
@@ -237,6 +278,67 @@ export const handler = async (
     if (typeof endpoint !== 'string') return err('validation');
     await removePushSubscription(sub, endpoint);
     log.with({ sub }).info('push subscription removed');
+    return { statusCode: 204, headers: corsHeaders, body: '' };
+  }
+
+  // NF-F-4 phase 1: mint a public share token for one of the user's
+  // conversations. Default-disabled — flips on by setting
+  // PUBLIC_LINKS_ENABLED=true on the Lambda after smoke-testing 503.
+  if (method === 'POST' && id && path.includes('/share') && !path.includes('/share/')) {
+    if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
+
+    const conversation = await getConversation(sub, id);
+    if (!conversation) return err('not_found');
+
+    try {
+      await incrementShareMintQuota(sub);
+    } catch (e) {
+      if (e instanceof ShareQuotaExceededError) {
+        return err('share_quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
+      }
+      throw e;
+    }
+
+    const token = mintShareToken();
+    const stored = await saveShare({ token, ownerSub: sub, conversationId: id });
+
+    // Spec §10.1: telemetry-only CPF/phone scrub. Don't block the mint.
+    if (looksLikeCPF(conversation.label)) {
+      log.with({ sub }).warn('share.cpf_warning_logged', {
+        conversationId: id,
+        token: token.slice(0, 14), // non-secret prefix only
+      });
+    }
+
+    log.with({ sub }).info('share minted', {
+      conversationId: id,
+      token: token.slice(0, 14),
+      expiresAt: stored.expiresAt,
+    });
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
+    return ok(200, {
+      token,
+      url: `${appOrigin}/c/${id}?t=${token}`,
+      expiresAt: stored.expiresAt,
+    });
+  }
+
+  // NF-F-4 phase 1: revoke a share token. Idempotent — re-revoking returns
+  // 204. 404 only when the token doesn't exist OR the caller doesn't own
+  // it (deliberately conflated to avoid leaking existence).
+  if (method === 'DELETE' && id && path.includes('/share/')) {
+    if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
+
+    const token = event.pathParameters?.token ?? '';
+    if (!isPlausibleShareToken(token)) return err('not_found');
+
+    const revoked = await revokeShare(token, sub);
+    if (!revoked) return err('not_found');
+
+    log.with({ sub }).info('share revoked', {
+      conversationId: id,
+      token: token.slice(0, 14),
+    });
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 

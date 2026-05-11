@@ -5,6 +5,40 @@ resource "aws_cognito_user_pool" "this" {
   # Closed-beta: phone_number is also auto-verified, enabling SMS OTP.
   auto_verified_attributes = ["email", "phone_number"]
 
+  # NF PWA-6 phase 1: WebAuthn requires the Plus tier (Cognito's 2024
+  # pricing reorg renamed "Advanced Security" → "Threat Protection" and
+  # gated it behind tier upgrades). The first deploy attempt for #52
+  # failed with FeatureUnavailableInTierException because the pool was
+  # on Essentials. Plus is what the spec's §3 cost note (~$0.05/MAU)
+  # actually buys us.
+  user_pool_tier = "PLUS"
+
+  # NF PWA-6 phase 1: Threat Protection at ENFORCED is required for
+  # WebAuthn to be available as a sign-in factor. Risk: ENFORCED triggers
+  # risk-based MFA on suspicious sign-ins. We land this in a low-traffic
+  # window and watch the Cognito risk-score CloudWatch metric the first
+  # 24h before opening the frontend PR.
+  user_pool_add_ons {
+    advanced_security_mode = "ENFORCED"
+  }
+
+  # Relying-party = the parent domain so a passkey created on
+  # app.lupabr.com works on lupabr.com if we ever add sign-in there.
+  # `preferred` UV asks for biometric/PIN when available, falls back to
+  # presence-only on USB security keys without a fingerprint reader —
+  # `required` would lock those users out, `discouraged` is a UX disaster.
+  web_authn_configuration {
+    relying_party_id  = var.domain
+    user_verification = "preferred"
+  }
+
+  # Make passkey the preferred first factor; password stays as fallback.
+  # SMS-only is excluded — still used for phone verification but never as
+  # a primary auth factor.
+  sign_in_policy {
+    allowed_first_auth_factors = ["WEB_AUTHN", "PASSWORD"]
+  }
+
   password_policy {
     minimum_length    = 10
     require_lowercase = true

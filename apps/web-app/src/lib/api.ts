@@ -186,6 +186,85 @@ export async function simplifyAnswer(input: {
 }
 
 /**
+ * NF-F-4 phase 2: public-share-link API surface.
+ *
+ * Mint / revoke are owner-only (JWT-protected). `fetchPublicShare` hits the
+ * dedicated public Lambda and runs without credentials — used by the read-only
+ * /c/:id?t=<token> viewer. The shapes mirror the handler responses in
+ * backend/src/handlers/conversations.ts and backend/src/handlers/share.ts.
+ */
+export type MintShareResponse = {
+  token: string;
+  url: string;
+  expiresAt: number;
+};
+
+export async function mintShare(conversationId: string): Promise<MintShareResponse> {
+  const res = await authedFetch(`/conversations/${encodeURIComponent(conversationId)}/share`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return (await res.json()) as MintShareResponse;
+}
+
+export async function revokeShare(conversationId: string, token: string): Promise<void> {
+  await authedFetch(
+    `/conversations/${encodeURIComponent(conversationId)}/share/${encodeURIComponent(token)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export type OwnerShareItem = {
+  token: string;
+  conversationId: string;
+  conversationLabel: string;
+  createdAt: string;
+  expiresAt: number;
+  url: string;
+};
+
+export async function listShares(): Promise<OwnerShareItem[]> {
+  try {
+    const res = await authedFetch('/shares');
+    return (await res.json()) as OwnerShareItem[];
+  } catch (e) {
+    // Feature-flagged off → backend returns 503. Treat as "no shares" rather
+    // than surfacing an error in the sidebar.
+    if (e instanceof Error && /503|feature_unavailable/.test(e.message)) return [];
+    throw e;
+  }
+}
+
+export type PublicShareResponse = {
+  conversation: { id: string; label: string };
+  turns: { role: 'user' | 'assistant'; content: string; createdAt: string }[];
+  asOf: string;
+  ownerLabel: string;
+};
+
+export type PublicShareError = 'not_found' | 'gone' | 'feature_disabled';
+
+export class PublicShareNotAvailable extends Error {
+  readonly reason: PublicShareError;
+  constructor(reason: PublicShareError) {
+    super(reason);
+    this.name = 'PublicShareNotAvailable';
+    this.reason = reason;
+  }
+}
+
+export async function fetchPublicShare(token: string): Promise<PublicShareResponse> {
+  const res = await fetch(`${API_BASE}/share/${encodeURIComponent(token)}`, {
+    credentials: 'omit',
+  });
+  if (res.status === 404) throw new PublicShareNotAvailable('not_found');
+  if (res.status === 410) throw new PublicShareNotAvailable('gone');
+  if (res.status === 503) throw new PublicShareNotAvailable('feature_disabled');
+  if (!res.ok) throw new Error(`share ${res.status}`);
+  return (await res.json()) as PublicShareResponse;
+}
+
+/**
  * NF-D-1: public, unauthenticated fetch of trending topics. 5-minute client cache.
  */
 export type TrendingItem = { slug: string; count: number; label: string };
