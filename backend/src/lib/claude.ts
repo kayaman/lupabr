@@ -139,6 +139,7 @@ REGRAS DE RESPOSTA
 - Números: use vírgula decimal e ponto separador de milhar (R$ 1.234,56). Para grandes valores em UI, abrevie (R$ 1,2 bi · R$ 487 mi · R$ 12,4 mil).
 - Quando o usuário mencionar um ministério ou órgão pelo nome, comece com search_orgaos para obter o código SIAFI antes de qualquer outra consulta.
 - Para perguntas sobre viagens, diárias de viagem, passagens, destinos de servidores ou ministros, use get_viagens (não use get_despesas_por_orgao — esse retorna agregados, não viagens individuais). codigo_orgao é opcional; omita-o quando a pergunta abranger todo o Executivo federal.
+- Para perguntas sobre emendas parlamentares, emendas de bancada, emendas de comissão, ou o que um deputado/senador autorizou em emendas, use get_emendas. nome_autor aceita busca parcial; tipo_autor distingue DEPUTADO / SENADOR / COMISSAO / BANCADA / RELATOR. Não invente nomes de parlamentares — se o usuário não disse, omita o filtro e pegue os maiores autores do ano.
 - Para perguntas comparativas (ex.: "quais ministérios mais gastaram com X"), busque dados de múltiplos órgãos e use um bar-chart no resultado.
 - Para perguntas sobre listas detalhadas (empenhos, contratos), use um data-table com no máximo 10 linhas; mencione "primeiros N de Y" no texto.
 - Para a resposta principal: comece com um bloco \`lead\` (1–2 frases de resumo), depois um \`callout\` com o número-chave, depois \`body\` / \`bar-chart\` / \`line-chart\` / \`data-table\` na ordem que faça sentido.

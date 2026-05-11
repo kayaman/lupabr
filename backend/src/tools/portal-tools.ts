@@ -3,6 +3,7 @@ import {
   type DespesaPorFuncao,
   getContratos,
   getDespesasPorOrgao,
+  getEmendas,
   getEmpenhos,
   getServidores,
   getViagens,
@@ -187,6 +188,30 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'get_emendas',
+    description:
+      'List parliamentary amendments (emendas parlamentares) for a year, optionally narrowed by author name or author type. Each row carries the autor (deputado/senador/comissão/bancada), localidade, função orçamentária, and how much was empenhado / liquidado / pago. Use this for questions about parliamentary earmarks, what a specific politician has authored, top authors, or where amendment money was directed.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        ano: { type: 'integer' },
+        nome_autor: {
+          type: 'string',
+          description:
+            'Opcional. Busca parcial pelo nome do parlamentar (ex.: "Marcelo" combina vários). Não invente nomes — peça ao usuário se ele não informou.',
+        },
+        tipo_autor: {
+          type: 'string',
+          enum: ['DEPUTADO', 'SENADOR', 'COMISSAO', 'BANCADA', 'RELATOR'],
+          description:
+            'Opcional. Restringe ao tipo do autor da emenda. Use "BANCADA" para emendas de bancada estadual e "COMISSAO" para emendas de comissão.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['ano'],
+    },
+  },
+  {
     name: 'finalize_answer',
     description:
       'Emit the final structured answer. Call this exactly once after you have the data you need. The blocks become the rendered answer; sources become the right-rail citations. Use PT-BR throughout.',
@@ -323,6 +348,13 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
       return await getViagens({
         ano: Number(input.ano),
         ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_emendas':
+      return await getEmendas({
+        ano: Number(input.ano),
+        ...(input.nome_autor ? { nomeAutor: String(input.nome_autor) } : {}),
+        ...(input.tipo_autor ? { tipoAutor: String(input.tipo_autor) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     default:
