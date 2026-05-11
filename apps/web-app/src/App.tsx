@@ -8,12 +8,13 @@ import { EmptyState } from './components/EmptyState';
 import { Header } from './components/Header';
 import { IosInstallHint } from './components/IosInstallHint';
 import { OfflineBanner } from './components/OfflineBanner';
-import { PhoneVerifyGate } from './components/PhoneVerifyGate';
 import { PushOptIn } from './components/PushOptIn';
 import { ShareLinkDialog } from './components/ShareLinkDialog';
 import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { UpdateToast } from './components/UpdateToast';
+import { WaitlistGate } from './components/WaitlistGate';
+import { isAdmin } from './lib/admin';
 import {
   AuthExpiredError,
   type OwnerShareItem,
@@ -27,7 +28,7 @@ import {
   setConversationStarred,
   simplifyAnswer,
 } from './lib/api';
-import { getCurrentUserOrNull, login, onAuthEvent } from './lib/auth';
+import { getCurrentEmail, getCurrentUserOrNull, login, logout, onAuthEvent } from './lib/auth';
 import {
   type CognitoCallbackError,
   clearCallbackError,
@@ -156,6 +157,7 @@ const SAMPLE: ConversationState = {
 
 export function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const navigate = useNavigate();
   const [convo, setConvo] = useState<ConversationState>(SAMPLE);
   const [history, setHistory] = useState<ConversationSummary[]>(SAMPLE_HISTORY);
@@ -174,14 +176,25 @@ export function App() {
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   useEffect(() => {
-    void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+    const resolve = async () => {
+      const u = await getCurrentUserOrNull();
+      if (u === null) {
+        setAuthed(false);
+        setEmail(null);
+        return;
+      }
+      setAuthed(true);
+      setEmail(await getCurrentEmail());
+    };
+    void resolve();
     clearCallbackError();
 
     return onAuthEvent((event) => {
       if (event === 'signInWithRedirect' || event === 'signedIn') {
-        void getCurrentUserOrNull().then((u) => setAuthed(u !== null));
+        void resolve();
       } else if (event === 'signInWithRedirect_failure' || event === 'signedOut') {
         setAuthed(false);
+        setEmail(null);
       }
     });
   }, []);
@@ -679,6 +692,35 @@ export function App() {
       .slice(0, 40);
   }, [convo.question]);
 
+  // Admin-only beta: unauthenticated visitors land on the waitlist instead
+  // of the chat shell. While `authed` is null we render nothing so we don't
+  // flash either UI before the session check resolves. Authenticated
+  // non-admins get a "logged in but no access yet" variant so they don't
+  // see a broken chat shell whose every /ask call would 403.
+  if (authed === false) {
+    return (
+      <>
+        {callbackError && (
+          <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
+        )}
+        <WaitlistGate />
+      </>
+    );
+  }
+  if (authed === null) {
+    return <div className="app" />;
+  }
+  if (!isAdmin(email)) {
+    return (
+      <>
+        {callbackError && (
+          <AuthErrorCard error={callbackError} onDismiss={() => setCallbackError(null)} />
+        )}
+        <WaitlistGate {...(email ? { signedInEmail: email } : {})} onLogout={() => void logout()} />
+      </>
+    );
+  }
+
   return (
     <div className="app">
       {callbackError && (
@@ -695,179 +737,177 @@ export function App() {
       <IosInstallHint />
       {authed && <PushOptIn />}
       <Header />
-      <PhoneVerifyGate>
-        <div className="app-main">
-          <Sidebar
-            conversations={history}
-            onNew={handleNew}
-            onStar={handleStar}
-            onCollection={handleCollection}
-            shares={shares}
-            onRevokeShare={handleRevokeShare}
-          />
-          <main className="convo">
-            {showEmpty ? (
-              <EmptyState onPick={handleSend} />
-            ) : (
-              <>
-                <div className="convo-head">
-                  <div>
-                    <div className="title">{conversationTitle}</div>
-                  </div>
-                  <div className="convo-head-right">
-                    {convo.id && (
-                      <button
-                        className="tool-btn"
-                        type="button"
-                        onClick={() => setShareDialogOpen(true)}
-                        title="Compartilhar como link público"
-                        aria-label="Compartilhar como link público"
-                      >
-                        <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                        </svg>
-                        Link público
-                      </button>
-                    )}
-                    <div className="meta">
-                      {convo.sources.length} fontes · {convo.asOf}
-                    </div>
+      <div className="app-main">
+        <Sidebar
+          conversations={history}
+          onNew={handleNew}
+          onStar={handleStar}
+          onCollection={handleCollection}
+          shares={shares}
+          onRevokeShare={handleRevokeShare}
+        />
+        <main className="convo">
+          {showEmpty ? (
+            <EmptyState onPick={handleSend} />
+          ) : (
+            <>
+              <div className="convo-head">
+                <div>
+                  <div className="title">{conversationTitle}</div>
+                </div>
+                <div className="convo-head-right">
+                  {convo.id && (
+                    <button
+                      className="tool-btn"
+                      type="button"
+                      onClick={() => setShareDialogOpen(true)}
+                      title="Compartilhar como link público"
+                      aria-label="Compartilhar como link público"
+                    >
+                      <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                      </svg>
+                      Link público
+                    </button>
+                  )}
+                  <div className="meta">
+                    {convo.sources.length} fontes · {convo.asOf}
                   </div>
                 </div>
-                <div className="convo-body">
-                  {convo.turns.map((turn, i) =>
-                    turn.role === 'user' ? (
-                      <div className="turn" key={i}>
-                        <div className="who">Você</div>
-                        <div className="bubble-user-wrap">
-                          <div className="bubble-user">{turn.text}</div>
-                        </div>
+              </div>
+              <div className="convo-body">
+                {convo.turns.map((turn, i) =>
+                  turn.role === 'user' ? (
+                    <div className="turn" key={i}>
+                      <div className="who">Você</div>
+                      <div className="bubble-user-wrap">
+                        <div className="bubble-user">{turn.text}</div>
                       </div>
-                    ) : turn.queued ? (
-                      // NF PWA-2 phase 2: placeholder for an /ask the user
-                      // submitted while offline. Replaced in-place by the
-                      // drainOutbox effect once the connection returns.
-                      <div className="turn" key={i}>
-                        <div className="who">
-                          <span className="dot-amber" /> Lupa
-                        </div>
-                        <div className="body queued-placeholder">
-                          Pergunta na fila — vai responder quando a conexão voltar.
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="turn" key={i}>
-                        <div className="who">
-                          <span className="dot-amber" /> Lupa
-                        </div>
-                        <Answer
-                          streaming={!!turn.streaming}
-                          asOf={convo.asOf}
-                          {...(turn.followUps ? { followUps: turn.followUps } : {})}
-                          {...(() => {
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
-                            return lede ? { lede } : {};
-                          })()}
-                          onFollowUp={handleSend}
-                          onCopy={() => {
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            handleCopyTurn(
-                              active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
-                              active ? simplifiedByTurn[i]?.lede : turn.lede,
-                            );
-                          }}
-                          onRetry={handleRetry}
-                          onFeedback={(k) => handleFeedback(i, k)}
-                          {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
-                          onSimplify={() => handleSimplify(i)}
-                          {...(simplifiedActive[i] ? { simplified: true } : {})}
-                          {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
-                          speakable={(() => {
-                            // NF PWA-4: text the "Ouvir" button reads aloud.
-                            // Lede + lead + body, simplified version when active.
-                            const active = simplifiedActive[i] && simplifiedByTurn[i];
-                            const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
-                            const blocks = active
-                              ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
-                              : turn.blocks;
-                            const text = blocks
-                              .filter((b) => b.kind === 'lead' || b.kind === 'body')
-                              .map((b) => (b.kind === 'lead' || b.kind === 'body' ? b.text : ''))
-                              .join(' ');
-                            return [lede, text].filter(Boolean).join(' ');
-                          })()}
-                          sharePayload={(() => {
-                            const lead = turn.blocks.find((b) => b.kind === 'lead');
-                            const callout = turn.blocks.find((b) => b.kind === 'callout');
-                            return buildShareText({
-                              question: convo.question ?? '',
-                              ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
-                              ...(callout && callout.kind === 'callout'
-                                ? { callout: { number: callout.number, label: callout.label } }
-                                : {}),
-                            });
-                          })()}
-                          {...(() => {
-                            const callout = turn.blocks.find((b) => b.kind === 'callout');
-                            if (!callout || callout.kind !== 'callout') return {};
-                            const lead = turn.blocks.find((b) => b.kind === 'lead');
-                            const topSource = convo.sources[0]?.url;
-                            return {
-                              cardData: {
-                                eyebrow: callout.eyebrow,
-                                number: callout.number,
-                                label: callout.label,
-                                ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
-                                ...(topSource ? { topSource } : {}),
-                              },
-                            };
-                          })()}
-                        >
-                          {(simplifiedActive[i] && simplifiedByTurn[i]
-                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
-                            : turn.blocks
-                          ).map((b, j) =>
-                            renderBlock(b, j, {
-                              ...(topicSlug ? { topicSlug } : {}),
-                              onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
-                            }),
-                          )}
-                        </Answer>
-                      </div>
-                    ),
-                  )}
-                  {pending && (
-                    <div className="turn">
+                    </div>
+                  ) : turn.queued ? (
+                    // NF PWA-2 phase 2: placeholder for an /ask the user
+                    // submitted while offline. Replaced in-place by the
+                    // drainOutbox effect once the connection returns.
+                    <div className="turn" key={i}>
                       <div className="who">
                         <span className="dot-amber" /> Lupa
                       </div>
-                      <div className="loading-dots">
-                        <span /> <span /> <span />
+                      <div className="body queued-placeholder">
+                        Pergunta na fila — vai responder quando a conexão voltar.
                       </div>
                     </div>
-                  )}
-                  {error && (
-                    <div className="turn">
-                      <div className="who">Erro</div>
-                      <div className="body" style={{ color: 'var(--negative-700)' }}>
-                        {error}
+                  ) : (
+                    <div className="turn" key={i}>
+                      <div className="who">
+                        <span className="dot-amber" /> Lupa
                       </div>
+                      <Answer
+                        streaming={!!turn.streaming}
+                        asOf={convo.asOf}
+                        {...(turn.followUps ? { followUps: turn.followUps } : {})}
+                        {...(() => {
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                          return lede ? { lede } : {};
+                        })()}
+                        onFollowUp={handleSend}
+                        onCopy={() => {
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          handleCopyTurn(
+                            active ? (simplifiedByTurn[i]?.blocks ?? turn.blocks) : turn.blocks,
+                            active ? simplifiedByTurn[i]?.lede : turn.lede,
+                          );
+                        }}
+                        onRetry={handleRetry}
+                        onFeedback={(k) => handleFeedback(i, k)}
+                        {...(feedbackByTurn[i] ? { feedback: feedbackByTurn[i] } : {})}
+                        onSimplify={() => handleSimplify(i)}
+                        {...(simplifiedActive[i] ? { simplified: true } : {})}
+                        {...(simplifyBusyTurn === i ? { simplifyBusy: true } : {})}
+                        speakable={(() => {
+                          // NF PWA-4: text the "Ouvir" button reads aloud.
+                          // Lede + lead + body, simplified version when active.
+                          const active = simplifiedActive[i] && simplifiedByTurn[i];
+                          const lede = active ? simplifiedByTurn[i]?.lede : turn.lede;
+                          const blocks = active
+                            ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                            : turn.blocks;
+                          const text = blocks
+                            .filter((b) => b.kind === 'lead' || b.kind === 'body')
+                            .map((b) => (b.kind === 'lead' || b.kind === 'body' ? b.text : ''))
+                            .join(' ');
+                          return [lede, text].filter(Boolean).join(' ');
+                        })()}
+                        sharePayload={(() => {
+                          const lead = turn.blocks.find((b) => b.kind === 'lead');
+                          const callout = turn.blocks.find((b) => b.kind === 'callout');
+                          return buildShareText({
+                            question: convo.question ?? '',
+                            ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                            ...(callout && callout.kind === 'callout'
+                              ? { callout: { number: callout.number, label: callout.label } }
+                              : {}),
+                          });
+                        })()}
+                        {...(() => {
+                          const callout = turn.blocks.find((b) => b.kind === 'callout');
+                          if (!callout || callout.kind !== 'callout') return {};
+                          const lead = turn.blocks.find((b) => b.kind === 'lead');
+                          const topSource = convo.sources[0]?.url;
+                          return {
+                            cardData: {
+                              eyebrow: callout.eyebrow,
+                              number: callout.number,
+                              label: callout.label,
+                              ...(lead && lead.kind === 'lead' ? { lead: lead.text } : {}),
+                              ...(topSource ? { topSource } : {}),
+                            },
+                          };
+                        })()}
+                      >
+                        {(simplifiedActive[i] && simplifiedByTurn[i]
+                          ? (simplifiedByTurn[i]?.blocks ?? turn.blocks)
+                          : turn.blocks
+                        ).map((b, j) =>
+                          renderBlock(b, j, {
+                            ...(topicSlug ? { topicSlug } : {}),
+                            onUfPick: (_uf, name) => handleSend(`e em ${name}?`),
+                          }),
+                        )}
+                      </Answer>
                     </div>
-                  )}
-                </div>
-              </>
-            )}
-            <Composer onSend={handleSend} disabled={pending} />
-          </main>
-          <Sources
-            sources={convo.sources}
-            {...(convo.question ? { onRefresh: handleRetry } : {})}
-            {...(pending ? { refreshing: true } : {})}
-          />
-        </div>
-      </PhoneVerifyGate>
+                  ),
+                )}
+                {pending && (
+                  <div className="turn">
+                    <div className="who">
+                      <span className="dot-amber" /> Lupa
+                    </div>
+                    <div className="loading-dots">
+                      <span /> <span /> <span />
+                    </div>
+                  </div>
+                )}
+                {error && (
+                  <div className="turn">
+                    <div className="who">Erro</div>
+                    <div className="body" style={{ color: 'var(--negative-700)' }}>
+                      {error}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          <Composer onSend={handleSend} disabled={pending} />
+        </main>
+        <Sources
+          sources={convo.sources}
+          {...(convo.question ? { onRefresh: handleRetry } : {})}
+          {...(pending ? { refreshing: true } : {})}
+        />
+      </div>
       {shareDialogOpen && convo.id && (
         <ShareLinkDialog
           conversationId={convo.id}

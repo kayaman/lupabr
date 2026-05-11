@@ -16,7 +16,8 @@ export type ErrorCode =
   | 'model_unavailable'
   | 'data_unavailable'
   | 'phone_not_verified'
-  | 'not_in_allowlist'
+  | 'not_admin'
+  | 'rate_limited'
   | 'feature_unavailable'
   | 'gone'
   | 'share_quota'
@@ -27,7 +28,7 @@ type Catalog = Record<ErrorCode, { httpStatus: number; message: string }>;
 const CATALOG: Catalog = {
   validation: {
     httpStatus: 400,
-    message: 'Pergunta inválida. Verifique o que enviou e tente novamente.',
+    message: 'Dados inválidos. Verifique o que enviou e tente novamente.',
   },
   auth: {
     httpStatus: 401,
@@ -62,10 +63,14 @@ const CATALOG: Catalog = {
     httpStatus: 403,
     message: 'Verifique seu telefone para continuar.',
   },
-  not_in_allowlist: {
+  not_admin: {
     httpStatus: 403,
     message:
-      'Este email ou telefone não está na lista de acesso autorizado. Entre em contato para solicitar acesso.',
+      'Lupa está em beta privado. Entre na lista de espera em lupabr.com para ser notificado quando abrir.',
+  },
+  rate_limited: {
+    httpStatus: 429,
+    message: 'Muitas tentativas. Tente novamente mais tarde.',
   },
   feature_unavailable: {
     httpStatus: 503,

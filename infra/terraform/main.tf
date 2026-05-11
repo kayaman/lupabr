@@ -183,6 +183,8 @@ module "api" {
   portal_secret_name    = data.aws_secretsmanager_secret.portal.name
   claude_model          = var.claude_model
   lambda_artifacts_path = var.lambda_artifacts_path
+  admin_emails          = var.admin_emails
+  waitlist_notify_email = var.waitlist_notify_email
 }
 
 # ---- Static sites ----

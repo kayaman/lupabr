@@ -2,6 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
+import { isAdmin } from '../lib/admin';
 import {
   deleteConversation,
   getConversation,
@@ -63,9 +64,15 @@ export const handler = async (
 
   const claims = event.requestContext.authorizer?.jwt?.claims;
   const sub = claims?.sub as string | undefined;
+  const email = claims?.email as string | undefined;
   if (!sub) return err('auth');
-  if (claims?.phone_number_verified !== 'true' && claims?.phone_number_verified !== true) {
-    return err('phone_not_verified');
+  // Admin-only beta: same gate as /ask. Defense-in-depth — non-admin
+  // users can't list/read/delete old conversations or push subs even with
+  // a still-valid refresh token. Admins are trusted; phone verification is
+  // not enforced here since admin sign-up no longer requires a phone number.
+  if (!isAdmin(email)) {
+    log.warn('conversations rejected — not admin', { email });
+    return err('not_admin');
   }
 
   const id = event.pathParameters?.id;

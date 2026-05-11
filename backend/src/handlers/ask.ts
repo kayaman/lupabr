@@ -2,6 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
+import { isAdmin } from '../lib/admin';
 import { buildHistoryFromStored, runChat, runSimplify } from '../lib/claude';
 import {
   appendMessage,
@@ -77,11 +78,14 @@ export const handler = async (
 
   const claims = event.requestContext.authorizer?.jwt?.claims;
   const sub = claims?.sub as string | undefined;
+  const email = claims?.email as string | undefined;
   if (!sub) return err('auth');
-  // Closed-beta gate: defense-in-depth. Frontend renders PhoneVerifyGate but
-  // a stale client must not be able to reach the chat backend.
-  if (claims?.phone_number_verified !== 'true' && claims?.phone_number_verified !== true) {
-    return err('phone_not_verified');
+  // Admin-only gate. Non-admins are blocked at /ask regardless of any
+  // grandfathered Cognito session, so closing the beta does not require
+  // revoking refresh tokens.
+  if (!isAdmin(email)) {
+    log.warn('ask rejected — not admin', { email });
+    return err('not_admin');
   }
   const requestLog = log.with({ sub });
 

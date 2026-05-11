@@ -13,6 +13,13 @@ export function isUlid(s: unknown): s is string {
   return typeof s === 'string' && ULID_RE.test(s);
 }
 
+const E164_RE = /^\+\d{10,15}$/;
+
+/** Strict E.164 phone format. Used by the Cognito PreSignUp trigger. */
+export function isE164(s: string): boolean {
+  return E164_RE.test(s);
+}
+
 export const FENCE_OPEN = '<user_question>';
 export const FENCE_CLOSE = '</user_question>';
 

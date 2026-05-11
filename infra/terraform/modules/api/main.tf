@@ -103,6 +103,12 @@ data "archive_file" "share" {
   output_path = "${path.module}/.builds/share.zip"
 }
 
+data "archive_file" "waitlist" {
+  type        = "zip"
+  source_dir  = "${var.lambda_artifacts_path}/waitlist"
+  output_path = "${path.module}/.builds/waitlist.zip"
+}
+
 locals {
   common_env = {
     DDB_TABLE           = var.ddb_table_name
@@ -125,6 +131,8 @@ locals {
     # NF-F-4 phase 1: origin embedded into the minted share URL the
     # conversations Lambda returns to the user.
     APP_ORIGIN = var.app_origin
+    # Admin-only beta: ask/handler checks JWT email claim against this list.
+    ADMIN_EMAILS = var.admin_emails
   }
 }
 
@@ -209,7 +217,8 @@ resource "aws_lambda_function" "presignup" {
 
   environment {
     variables = {
-      DDB_TABLE = var.ddb_table_name
+      DDB_TABLE    = var.ddb_table_name
+      ADMIN_EMAILS = var.admin_emails
     }
   }
 }
@@ -360,6 +369,81 @@ resource "aws_cloudwatch_metric_alarm" "share_4xx_burst" {
   }
 }
 
+# ---- Waitlist: public POST /waitlist + SNS email notifications ----
+resource "aws_sns_topic" "waitlist_signups" {
+  name = "${var.project}-${var.stage}-waitlist-signups"
+}
+
+resource "aws_sns_topic_subscription" "waitlist_email" {
+  topic_arn = aws_sns_topic.waitlist_signups.arn
+  protocol  = "email"
+  endpoint  = var.waitlist_notify_email
+}
+
+resource "aws_iam_role" "waitlist" {
+  name               = "${var.project}-${var.stage}-waitlist"
+  assume_role_policy = data.aws_iam_policy_document.trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "waitlist_logs" {
+  role       = aws_iam_role.waitlist.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Required because the waitlist Lambda enables `tracing_config { mode = Active }`.
+# Without this, the X-Ray daemon can't deliver traces.
+resource "aws_iam_role_policy_attachment" "waitlist_xray" {
+  role       = aws_iam_role.waitlist.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
+data "aws_iam_policy_document" "waitlist_runtime" {
+  statement {
+    sid       = "DDBWaitlistWrite"
+    actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
+    resources = [var.ddb_table_arn]
+  }
+  statement {
+    sid       = "SNSWaitlistPublish"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.waitlist_signups.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "waitlist_runtime" {
+  role   = aws_iam_role.waitlist.id
+  policy = data.aws_iam_policy_document.waitlist_runtime.json
+}
+
+resource "aws_lambda_function" "waitlist" {
+  function_name                  = "${var.project}-${var.stage}-waitlist"
+  role                           = aws_iam_role.waitlist.arn
+  handler                        = "index.handler"
+  runtime                        = "nodejs20.x"
+  filename                       = data.archive_file.waitlist.output_path
+  source_code_hash               = data.archive_file.waitlist.output_base64sha256
+  memory_size                    = 256
+  timeout                        = 5
+  architectures                  = ["arm64"]
+  reserved_concurrent_executions = 10
+
+  tracing_config {
+    mode = "Active"
+  }
+
+  environment {
+    variables = {
+      DDB_TABLE          = var.ddb_table_name
+      WAITLIST_TOPIC_ARN = aws_sns_topic.waitlist_signups.arn
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_group" "waitlist" {
+  name              = "/aws/lambda/${aws_lambda_function.waitlist.function_name}"
+  retention_in_days = 30
+}
+
 # ---- HTTP API Gateway with JWT authorizer ----
 resource "aws_apigatewayv2_api" "this" {
   name          = "${var.project}-${var.stage}-api"
@@ -411,6 +495,28 @@ resource "aws_apigatewayv2_integration" "share" {
   integration_type       = "AWS_PROXY"
   integration_uri        = aws_lambda_function.share.invoke_arn
   payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_integration" "waitlist" {
+  api_id                 = aws_apigatewayv2_api.this.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.waitlist.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "waitlist_post" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "POST /waitlist"
+  target             = "integrations/${aws_apigatewayv2_integration.waitlist.id}"
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "waitlist" {
+  statement_id  = "AllowExecutionFromAPIGatewayWaitlist"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.waitlist.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.this.execution_arn}/*/*"
 }
 
 # NF-D-1: public route — no JWT.

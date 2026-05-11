@@ -45,6 +45,20 @@ variable "alert_email" {
   default     = "m@rco.sh"
 }
 
+# Admin-only beta. Comma-separated list of emails permitted to sign up
+# and call /ask. Everything else gets 403 + waitlist messaging.
+variable "admin_emails" {
+  type        = string
+  description = "Comma-separated list of admin emails for the closed beta"
+  default     = "m@rco.sh"
+}
+
+variable "waitlist_notify_email" {
+  type        = string
+  description = "Address that receives SNS notifications for new waitlist signups"
+  default     = "m@rco.sh"
+}
+
 # IX-2: cost-allocation tags. Activate in Billing console → Cost allocation
 # tags → user-defined → check `CostCenter`, `Owner`, and `Component` to make
 # them queryable in Cost Explorer / Budgets. Phase 2 (this PR) layers

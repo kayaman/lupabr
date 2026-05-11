@@ -1,12 +1,5 @@
 import { Amplify } from 'aws-amplify';
-import {
-  confirmUserAttribute,
-  fetchAuthSession,
-  getCurrentUser,
-  sendUserAttributeVerificationCode,
-  signInWithRedirect,
-  signOut,
-} from 'aws-amplify/auth';
+import { fetchAuthSession, getCurrentUser, signInWithRedirect, signOut } from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
 
 const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID ?? '';
@@ -44,35 +37,25 @@ export async function getIdToken(): Promise<string | null> {
   }
 }
 
-/**
- * Closed-beta: read `phone_number_verified` claim from the ID token.
- * Returns null if no session.
- */
-export async function getPhoneVerified(
-  opts: { forceRefresh?: boolean } = {},
-): Promise<boolean | null> {
+export async function getCurrentUserOrNull() {
   try {
-    const session = await fetchAuthSession({ forceRefresh: opts.forceRefresh ?? false });
-    const claims = session.tokens?.idToken?.payload;
-    if (!claims) return null;
-    const v = claims.phone_number_verified;
-    return v === true || v === 'true';
+    return await getCurrentUser();
   } catch {
     return null;
   }
 }
 
-export async function requestPhoneVerificationCode(): Promise<void> {
-  await sendUserAttributeVerificationCode({ userAttributeKey: 'phone_number' });
-}
-
-export async function submitPhoneVerificationCode(code: string): Promise<void> {
-  await confirmUserAttribute({ userAttributeKey: 'phone_number', confirmationCode: code });
-}
-
-export async function getCurrentUserOrNull() {
+/**
+ * Read the `email` claim from the current ID token. Used by the App shell
+ * to decide whether to show the chat UI or the "logged in but not admin"
+ * waitlist variant.
+ */
+export async function getCurrentEmail(): Promise<string | null> {
   try {
-    return await getCurrentUser();
+    const session = await fetchAuthSession();
+    const claims = session.tokens?.idToken?.payload;
+    const e = claims?.email;
+    return typeof e === 'string' ? e : null;
   } catch {
     return null;
   }

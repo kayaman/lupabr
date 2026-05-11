@@ -58,3 +58,17 @@ variable "app_origin" {
   type    = string
   default = "https://app.lupabr.com"
 }
+
+# Admin-only beta. Comma-separated, case-insensitive. Read by both the
+# `ask` handler (rejects non-admin JWTs with 403) and the `presignup`
+# trigger (rejects non-admin sign-ups).
+variable "admin_emails" {
+  type    = string
+  default = "m@rco.sh"
+}
+
+# Address that receives SNS notifications for new waitlist signups.
+variable "waitlist_notify_email" {
+  type    = string
+  default = "m@rco.sh"
+}
