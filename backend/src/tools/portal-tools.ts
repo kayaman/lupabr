@@ -5,6 +5,7 @@ import {
   getDespesasPorOrgao,
   getEmpenhos,
   getServidores,
+  getViagens,
   searchOrgaos,
 } from '../lib/portal';
 
@@ -168,6 +169,24 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'get_viagens',
+    description:
+      'List federal travel reimbursements (viagens com diárias e passagens) for a year, optionally narrowed by ministry/agency. Each item carries the favorecido, destino, motivo, datas, valor de diárias, valor de passagens, and total valor. Use this for questions about ministerial travel, cost of trips, top destinations, or top spenders on travel.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        codigo_orgao: {
+          type: 'string',
+          description:
+            'Opcional. Código SIAFI do órgão para restringir a busca. Sem ele, retorna todas as viagens federais do ano.',
+        },
+        ano: { type: 'integer' },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['ano'],
+    },
+  },
+  {
     name: 'finalize_answer',
     description:
       'Emit the final structured answer. Call this exactly once after you have the data you need. The blocks become the rendered answer; sources become the right-rail citations. Use PT-BR throughout.',
@@ -298,6 +317,12 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
     case 'get_servidores':
       return await getServidores({
         codigoOrgao: String(input.codigo_orgao),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_viagens':
+      return await getViagens({
+        ano: Number(input.ano),
+        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     default:

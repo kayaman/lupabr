@@ -147,6 +147,54 @@ export async function getContratos(args: {
   });
 }
 
+/**
+ * /viagens — federal travel reimbursements (diárias + passagens). Cidadãos
+ * read this to spot expensive ministerial trips. The Portal endpoint requires
+ * a date range; we accept a single `ano` and bracket it to Jan 1 → Dec 31.
+ * `codigoOrgao` narrows by ministry/agency; without it the endpoint pages
+ * across all federal travels for the year.
+ */
+const ViagemSchema = z.looseObject({
+  id: z.string().optional(),
+  numeroProposta: z.string().optional(),
+  pcdp: z.looseObject({ codigo: z.string().optional(), numero: z.string().optional() }).optional(),
+  nome: z.string().optional(),
+  cargo: z.string().optional(),
+  orgao: z
+    .looseObject({
+      codigoSiafi: z.string().optional(),
+      descricao: z.string().optional(),
+      sigla: z.string().optional(),
+    })
+    .optional(),
+  // Some payloads return destinos as a delimited string, others as an array
+  // of {cidade, uf}; tolerate both via passthrough.
+  destinos: z.union([z.string(), z.array(z.unknown())]).optional(),
+  dataIdaTrecho1: z.string().optional(),
+  dataRetornoUltimoTrecho: z.string().optional(),
+  valor: z.number().optional(),
+  valorPassagens: z.number().optional(),
+  valorDiarias: z.number().optional(),
+  valorOutros: z.number().optional(),
+  motivo: z.string().optional(),
+});
+export type Viagem = z.infer<typeof ViagemSchema>;
+const ViagensSchema = z.array(ViagemSchema);
+
+export async function getViagens(args: {
+  codigoOrgao?: string;
+  ano: number;
+  pagina?: number;
+}): Promise<Viagem[]> {
+  const ano = args.ano;
+  return request('/viagens', ViagensSchema, {
+    dataIdaDe: `${ano}-01-01`,
+    dataIdaAte: `${ano}-12-31`,
+    ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
 const ServidorSchema = z.looseObject({
   id: z.string().optional(),
   nome: z.string().optional(),
