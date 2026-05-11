@@ -518,3 +518,63 @@ export async function listSharePointersForConversation(
   );
   return (res.Items ?? []) as StoredSharePointer[];
 }
+
+/**
+ * NF-F-4 phase 2: enumerate a user's active share tokens for the sidebar
+ * "Compartilhados" section.
+ *
+ * No `ownerSub` GSI on SHARE# rows, so this fans out from the user's
+ * conversation list: list conversations → query the SHARE# pointer rows
+ * co-located under each CONV# → hydrate the canonical SHARE# row to read
+ * revokedAt/createdAt.
+ *
+ * Bounded: caps the conversation scan at the GSI1 page (50, same as the
+ * sidebar) and trims the result to `cap` active shares newest-first. A
+ * power user with hundreds of shares only sees the most recent — they
+ * can still revoke older tokens via the per-conversation dialog once
+ * we surface it there.
+ */
+export type ActiveShareForOwner = {
+  token: string;
+  conversationId: string;
+  conversationLabel: string;
+  createdAt: string;
+  expiresAt: number;
+};
+
+export async function listActiveSharesByOwner(
+  userSub: string,
+  cap = 20,
+): Promise<ActiveShareForOwner[]> {
+  const conversations = await listConversationsByUser(userSub);
+  if (conversations.length === 0) return [];
+  const labelById = new Map(conversations.map((c) => [c.conversationId, c.label]));
+
+  const pointerLists = await Promise.all(
+    conversations.map((c) => listSharePointersForConversation(c.conversationId)),
+  );
+  const pointers = pointerLists.flat();
+  if (pointers.length === 0) return [];
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const details = await Promise.all(pointers.map((p) => getShare(p.token)));
+
+  const active: ActiveShareForOwner[] = [];
+  for (let i = 0; i < pointers.length; i++) {
+    const d = details[i];
+    if (!d) continue;
+    if (d.revokedAt) continue;
+    if (d.expiresAt <= nowSec) continue;
+    if (d.ownerSub !== userSub) continue;
+    const label = labelById.get(d.conversationId) ?? '';
+    active.push({
+      token: d.PK.replace(/^SHARE#/, ''),
+      conversationId: d.conversationId,
+      conversationLabel: label,
+      createdAt: d.createdAt,
+      expiresAt: d.expiresAt,
+    });
+  }
+  active.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return active.slice(0, cap);
+}

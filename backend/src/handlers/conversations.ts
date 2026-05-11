@@ -5,6 +5,7 @@ import type {
 import {
   deleteConversation,
   getConversation,
+  listActiveSharesByOwner,
   listConversationsByUser,
   listMessages,
   removePushSubscription,
@@ -70,6 +71,31 @@ export const handler = async (
   const id = event.pathParameters?.id;
   // III-4: reject crafted ids at the boundary
   if (id !== undefined && !isUlid(id)) return err('validation');
+
+  // Hoisted: a handful of routes (push, share, shares list) need to
+  // path-discriminate before the id-keyed branches below.
+  const path = event.requestContext.http.path ?? event.rawPath ?? '';
+
+  // NF-F-4 phase 2: GET /shares — list the caller's active share tokens for
+  // the sidebar "Compartilhados" section. Gated behind the same feature flag
+  // as the rest of the public-link surface so a dark deploy keeps this
+  // returning 503 too.
+  if (method === 'GET' && !id && path.endsWith('/shares')) {
+    if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
+    const items = await listActiveSharesByOwner(sub);
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
+    return ok(
+      200,
+      items.map((s) => ({
+        token: s.token,
+        conversationId: s.conversationId,
+        conversationLabel: s.conversationLabel,
+        createdAt: s.createdAt,
+        expiresAt: s.expiresAt,
+        url: `${appOrigin}/c/${s.conversationId}?t=${s.token}`,
+      })),
+    );
+  }
 
   if (method === 'GET' && !id) {
     const items = await listConversationsByUser(sub);
@@ -199,7 +225,6 @@ export const handler = async (
 
   // NF PWA-5: push subscription endpoints. The conversation Lambda is the
   // user-state surface; we keep push state alongside stars/collections/feedback.
-  const path = event.requestContext.http.path ?? event.rawPath ?? '';
 
   // GET /push/vapid-public-key — returns the application server's public key
   // (or 503 if VAPID isn't configured yet, so the frontend can hide the

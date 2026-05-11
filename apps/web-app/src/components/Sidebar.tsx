@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom';
+import type { OwnerShareItem } from '../lib/api';
 import type { ConversationSummary } from '../types';
 
 type SidebarProps = {
@@ -6,6 +7,10 @@ type SidebarProps = {
   onNew: () => void;
   onStar: (id: string, starred: boolean) => void;
   onCollection: (id: string, collection: string | null) => void;
+  // NF-F-4 phase 2: active public-share tokens for the owner. Empty array
+  // (the default) hides the section.
+  shares?: OwnerShareItem[];
+  onRevokeShare?: (conversationId: string, token: string) => void;
 };
 
 const TODAY_CUTOFF_HOURS = 24;
@@ -138,8 +143,63 @@ function Row({
   );
 }
 
-export function Sidebar({ conversations, onNew, onStar, onCollection }: SidebarProps) {
+const LinkIcon = () => (
+  <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </svg>
+);
+
+function ShareRow({
+  item,
+  onRevoke,
+}: {
+  item: OwnerShareItem;
+  onRevoke: (conversationId: string, token: string) => void;
+}) {
+  const expires = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(
+    new Date(item.expiresAt * 1000),
+  );
+  return (
+    <div className="side-item-row side-share-row">
+      <a
+        className="side-item"
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={item.url}
+      >
+        <LinkIcon />
+        <span className="label">{item.conversationLabel || 'Conversa compartilhada'}</span>
+        <span className="meta">até {expires}</span>
+      </a>
+      <button
+        className="side-revoke"
+        type="button"
+        onClick={() => onRevoke(item.conversationId, item.token)}
+        aria-label="Revogar link público"
+        title="Revogar link"
+      >
+        <svg className="lu lu-sm" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+export function Sidebar({
+  conversations,
+  onNew,
+  onStar,
+  onCollection,
+  shares,
+  onRevokeShare,
+}: SidebarProps) {
   const { starred, collections, today, past } = partition(conversations);
+  const activeShares = shares ?? [];
 
   return (
     <aside className="sidebar">
@@ -183,6 +243,15 @@ export function Sidebar({ conversations, onNew, onStar, onCollection }: SidebarP
           <div className="side-eyebrow">Anteriores</div>
           {past.map((c) => (
             <Row key={c.id} c={c} onStar={onStar} onCollection={onCollection} />
+          ))}
+        </div>
+      )}
+
+      {activeShares.length > 0 && onRevokeShare && (
+        <div className="side-section">
+          <div className="side-eyebrow">Compartilhados</div>
+          {activeShares.map((s) => (
+            <ShareRow key={s.token} item={s} onRevoke={onRevokeShare} />
           ))}
         </div>
       )}

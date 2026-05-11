@@ -551,6 +551,17 @@ resource "aws_apigatewayv2_route" "conversations_share_revoke" {
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
 }
 
+# NF-F-4 phase 2: GET /shares — list the caller's active share tokens for the
+# sidebar "Compartilhados" section. Same Lambda as the mint/revoke routes; the
+# handler returns 503 unless PUBLIC_LINKS_ENABLED=true.
+resource "aws_apigatewayv2_route" "shares_list" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET /shares"
+  target             = "integrations/${aws_apigatewayv2_integration.conversations.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
