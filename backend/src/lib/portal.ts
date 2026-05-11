@@ -148,6 +148,49 @@ export async function getContratos(args: {
 }
 
 /**
+ * /emendas — parliamentary amendments (earmarks) authored by deputies,
+ * senators, and commissions. Each row pins a chunk of the federal budget to
+ * a named author + function + locality, then exposes how much of it has been
+ * empenhado / liquidado / pago. Politically hot data — the canonical "follow
+ * the money" trail from a politician's name to a real disbursement.
+ */
+const EmendaSchema = z.looseObject({
+  codigoEmenda: z.string().optional(),
+  ano: z.union([z.string(), z.number()]).optional(),
+  numeroEmenda: z.string().optional(),
+  nomeAutor: z.string().optional(),
+  // DEPUTADO / SENADOR / COMISSAO / BANCADA / RELATOR, etc.
+  tipoAutor: z.string().optional(),
+  localidadeDoGasto: z.string().optional(),
+  funcao: z
+    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+  subfuncao: z
+    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+  valorEmpenhado: z.number().optional(),
+  valorLiquidado: z.number().optional(),
+  valorPago: z.number().optional(),
+  valorRestoInscrito: z.number().optional(),
+});
+export type Emenda = z.infer<typeof EmendaSchema>;
+const EmendasSchema = z.array(EmendaSchema);
+
+export async function getEmendas(args: {
+  ano: number;
+  nomeAutor?: string;
+  tipoAutor?: string;
+  pagina?: number;
+}): Promise<Emenda[]> {
+  return request('/emendas', EmendasSchema, {
+    ano: args.ano,
+    ...(args.nomeAutor ? { nomeAutor: args.nomeAutor } : {}),
+    ...(args.tipoAutor ? { tipoAutor: args.tipoAutor } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /viagens — federal travel reimbursements (diárias + passagens). Cidadãos
  * read this to spot expensive ministerial trips. The Portal endpoint requires
  * a date range; we accept a single `ano` and bracket it to Jan 1 → Dec 31.
