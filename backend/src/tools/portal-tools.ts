@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {
   type DespesaPorFuncao,
+  getCeis,
   getContratos,
   getDespesasPorOrgao,
   getEmendas,
@@ -188,6 +189,27 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'get_ceis',
+    description:
+      'Look up the CEIS (Cadastro de Empresas Inidôneas e Suspensas, "lista suja") — companies and people barred from contracting with the federal government. Use this to cross-reference a supplier from contratos / empenhos against the federal blacklist. Provide either cpf_cnpj (preferred — exact match) or nome (partial match). An empty array means the entity is NOT currently on the list.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        cpf_cnpj: {
+          type: 'string',
+          description:
+            'CPF ou CNPJ do fornecedor a verificar. Aceita com ou sem formatação. Use este filtro sempre que tiver o documento (vem de contrato.fornecedor.cnpjCpf ou empenho.favorecido.cnpjCpf).',
+        },
+        nome: {
+          type: 'string',
+          description:
+            'Busca parcial pelo nome / razão social. Use somente quando o CNPJ não estiver disponível.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+    },
+  },
+  {
     name: 'get_emendas',
     description:
       'List parliamentary amendments (emendas parlamentares) for a year, optionally narrowed by author name or author type. Each row carries the autor (deputado/senador/comissão/bancada), localidade, função orçamentária, and how much was empenhado / liquidado / pago. Use this for questions about parliamentary earmarks, what a specific politician has authored, top authors, or where amendment money was directed.',
@@ -355,6 +377,12 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         ano: Number(input.ano),
         ...(input.nome_autor ? { nomeAutor: String(input.nome_autor) } : {}),
         ...(input.tipo_autor ? { tipoAutor: String(input.tipo_autor) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_ceis':
+      return await getCeis({
+        ...(input.cpf_cnpj ? { cpfCnpj: String(input.cpf_cnpj) } : {}),
+        ...(input.nome ? { nome: String(input.nome) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     default:
