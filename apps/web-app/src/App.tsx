@@ -736,7 +736,7 @@ export function App() {
       <OfflineBanner queuedCount={queuedCount} />
       <IosInstallHint />
       {authed && <PushOptIn />}
-      <Header />
+      <Header email={email} />
       <div className="app-main">
         <Sidebar
           conversations={history}
