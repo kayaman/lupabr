@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Answer, renderBlock } from './components/Answer';
 import { AuthErrorCard } from './components/AuthErrorCard';
 import { AuthExpiredModal } from './components/AuthExpiredModal';
@@ -20,6 +20,7 @@ import {
   type OwnerShareItem,
   QuotaExceededError,
   ask,
+  getConversation,
   listConversations,
   listShares,
   postFeedback,
@@ -267,6 +268,79 @@ export function App() {
     if (!authed) return;
     void refreshConversationList();
   }, [authed, refreshConversationList]);
+
+  // NF rehydrate: when the URL holds /c/:id and we're not already showing
+  // that conversation, fetch it from the server and rebuild the chat
+  // surface. Assistant turns are stored server-side as JSON-stringified
+  // FinalAnswer payloads — parse them back into ChatTurn here. Malformed
+  // / legacy rows fall back to a plain `body` block so the screen never
+  // goes blank. Cached IDB turns are NOT consulted as the primary source:
+  // the server is authoritative, and the latency for an already-finished
+  // conversation is fine.
+  const location = useLocation();
+  useEffect(() => {
+    if (!authed) return;
+    const match = location.pathname.match(/^\/c\/([^/?#]+)$/);
+    const id = match?.[1];
+    if (!id) return;
+    if (convo.id === id && convo.turns.length > 0) return; // already loaded
+    let alive = true;
+    (async () => {
+      try {
+        const detail = await getConversation(id);
+        if (!alive) return;
+        const turns: ChatTurn[] = [];
+        const allSources: Source[] = [];
+        let firstQuestion: string | null = null;
+        let asOf = new Intl.DateTimeFormat('pt-BR').format(new Date(detail.updatedAt));
+        for (const m of detail.messages) {
+          if (m.role === 'user') {
+            if (firstQuestion === null) firstQuestion = m.content;
+            turns.push({ role: 'user', text: m.content });
+            continue;
+          }
+          try {
+            const parsed = JSON.parse(m.content) as {
+              blocks?: AnswerBlock[];
+              sources?: Source[];
+              follow_ups?: string[];
+              lede?: string;
+            };
+            const blocks = Array.isArray(parsed.blocks) ? parsed.blocks : [];
+            const sources = Array.isArray(parsed.sources) ? parsed.sources : [];
+            turns.push({
+              role: 'assistant',
+              blocks,
+              ...(parsed.lede ? { lede: parsed.lede } : {}),
+              ...(parsed.follow_ups ? { followUps: parsed.follow_ups } : {}),
+            });
+            for (const s of sources) allSources.push(s);
+            if (m.createdAt) asOf = new Intl.DateTimeFormat('pt-BR').format(new Date(m.createdAt));
+          } catch {
+            turns.push({ role: 'assistant', blocks: [{ kind: 'body', text: m.content }] });
+          }
+        }
+        setConvo({
+          id: detail.id,
+          question: firstQuestion,
+          turns,
+          sources: allSources,
+          asOf,
+        });
+      } catch (e) {
+        if (e instanceof AuthExpiredError) {
+          setAuthExpired(true);
+          return;
+        }
+        // Other errors: silently leave the current state. The empty
+        // /c/:id route already shows the previous (or sample) conversation;
+        // not great, but better than crashing.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [authed, location.pathname, convo.id, convo.turns.length]);
 
   // NF-F-4 phase 2: refresh the user's active share tokens. Backend returns
   // [] when PUBLIC_LINKS_ENABLED is off, so the sidebar section stays hidden

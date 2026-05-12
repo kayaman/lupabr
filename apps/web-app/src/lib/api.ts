@@ -93,6 +93,26 @@ export async function listConversations(): Promise<ConversationListItem[]> {
   return (await res.json()) as ConversationListItem[];
 }
 
+/**
+ * Hydration payload for a single conversation. Used by the sidebar →
+ * /c/:id route to rebuild the chat surface from server state. Backend
+ * stores assistant turns as JSON-stringified FinalAnswer; this client
+ * leaves the parsing to the caller (App.tsx) because it owns the
+ * ChatTurn type shape.
+ */
+export type ConversationDetail = {
+  id: string;
+  label: string;
+  updatedAt: string;
+  messages: { role: 'user' | 'assistant'; content: string; createdAt: string }[];
+  cursor?: string | null;
+};
+
+export async function getConversation(id: string): Promise<ConversationDetail> {
+  const res = await authedFetch(`/conversations/${encodeURIComponent(id)}`);
+  return (await res.json()) as ConversationDetail;
+}
+
 export async function deleteConversation(id: string): Promise<void> {
   await authedFetch(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
