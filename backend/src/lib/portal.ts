@@ -283,6 +283,77 @@ export async function getEmendas(args: {
 }
 
 /**
+ * /pessoas-fisicas-pep — Pessoas Expostas Politicamente. The Portal's
+ * roster of people who currently hold (or recently held — there's a 5-year
+ * carência window) a politically-sensitive public office. Complements
+ * CEIS/CNEP on the integrity side: CEIS+CNEP answer "is this entity
+ * sanctioned?", PEP answers "is this person politically exposed?". A hit
+ * doesn't imply wrongdoing — it implies enhanced-due-diligence is owed.
+ */
+const PepEntrySchema = z.looseObject({
+  cpfFormatado: z.string().optional(),
+  nome: z.string().optional(),
+  siglaFuncao: z.string().optional(),
+  descricaoFuncao: z.string().optional(),
+  nivelFuncao: z.string().optional(),
+  nomeOrgao: z.string().optional(),
+  dataInicioExercicio: z.string().optional(),
+  dataFimExercicio: z.string().optional(),
+  dataInicioCarencia: z.string().optional(),
+  dataFimCarencia: z.string().optional(),
+});
+export type PepEntry = z.infer<typeof PepEntrySchema>;
+const PepSchema = z.array(PepEntrySchema);
+
+export async function getPep(args: {
+  cpf?: string;
+  nome?: string;
+  pagina?: number;
+}): Promise<PepEntry[]> {
+  return request('/pessoas-fisicas-pep', PepSchema, {
+    ...(args.cpf ? { cpf: args.cpf } : {}),
+    ...(args.nome ? { nome: args.nome } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
+ * /imoveis-funcionais — federal real estate assigned to public officials
+ * (apartamentos funcionais for parliamentarians, judges, ministers, etc.).
+ * Each row pins one occupant to one address with start/end dates. The
+ * politically interesting question is always "quem mora no quê" — and the
+ * occasional "still occupying after leaving office?". Loose schema because
+ * the Portal returns fields with slight variance between subsystems.
+ */
+const ImovelFuncionalSchema = z.looseObject({
+  id: z.string().optional(),
+  nomeOcupante: z.string().optional(),
+  cpfFormatado: z.string().optional(),
+  cargoOcupante: z.string().optional(),
+  endereco: z.string().optional(),
+  municipio: z.looseObject({ nome: z.string().optional(), uf: z.string().optional() }).optional(),
+  dataInicialOcupacao: z.string().optional(),
+  dataFinalOcupacao: z.string().optional(),
+  orgaoOcupante: z
+    .looseObject({ codigoSiafi: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+});
+export type ImovelFuncional = z.infer<typeof ImovelFuncionalSchema>;
+const ImoveisFuncionaisSchema = z.array(ImovelFuncionalSchema);
+
+export async function getImoveisFuncionais(args: {
+  cpf?: string;
+  nome?: string;
+  pagina?: number;
+}): Promise<ImovelFuncional[]> {
+  return request('/imoveis-funcionais', ImoveisFuncionaisSchema, {
+    ...(args.cpf ? { cpf: args.cpf } : {}),
+    ...(args.nome ? { nome: args.nome } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /cartoes — federal corporate-card transactions (Cartão de Pagamento do
  * Governo Federal — CPGF, CPCC). Each row is one purchase on a federal
  * card: portador (cardholder CPF + name), establishment, transaction

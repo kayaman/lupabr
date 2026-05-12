@@ -8,7 +8,9 @@ import {
   getDespesasPorOrgao,
   getEmendas,
   getEmpenhos,
+  getImoveisFuncionais,
   getLicitacoes,
+  getPep,
   getServidores,
   getViagens,
   searchOrgaos,
@@ -171,6 +173,39 @@ export const TOOLS: Anthropic.Tool[] = [
         pagina: { type: 'integer', default: 1 },
       },
       required: ['codigo_orgao'],
+    },
+  },
+  {
+    name: 'get_pep',
+    description:
+      'Look up Pessoas Expostas Politicamente (PEP) — the Portal roster of people currently in (or recently held, 5-year carência) politically-sensitive public office. Provide cpf (preferred — exact match) or nome (partial). Use to answer "essa pessoa é PEP?" or to enrich findings about a favorecido / portador / ocupante. A hit does NOT imply wrongdoing — it means enhanced due diligence is owed; report the function + organ but stay factual.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        cpf: {
+          type: 'string',
+          description:
+            'CPF a verificar. Preferido quando o usuário já forneceu (ou outra tool retornou) o CPF.',
+        },
+        nome: {
+          type: 'string',
+          description: 'Busca parcial pelo nome. Use somente se o CPF não estiver disponível.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+    },
+  },
+  {
+    name: 'get_imoveis_funcionais',
+    description:
+      'List federal apartamentos funcionais — public-housing assignments to specific occupants (parlamentares, magistrados, ministros). Each row pins one occupant + endereço + datas de ocupação. Use for "quem mora em apartamento funcional?", "X ainda ocupa após sair do cargo?". Provide cpf (preferred) or nome.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        cpf: { type: 'string', description: 'CPF do ocupante a verificar.' },
+        nome: { type: 'string', description: 'Busca parcial pelo nome do ocupante.' },
+        pagina: { type: 'integer', default: 1 },
+      },
     },
   },
   {
@@ -453,6 +488,18 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         ano: Number(input.ano),
         ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
         ...(input.cpf_portador ? { cpfPortador: String(input.cpf_portador) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_pep':
+      return await getPep({
+        ...(input.cpf ? { cpf: String(input.cpf) } : {}),
+        ...(input.nome ? { nome: String(input.nome) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_imoveis_funcionais':
+      return await getImoveisFuncionais({
+        ...(input.cpf ? { cpf: String(input.cpf) } : {}),
+        ...(input.nome ? { nome: String(input.nome) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     case 'get_emendas':
