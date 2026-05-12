@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {
   type DespesaPorFuncao,
+  getCartoes,
   getCeis,
   getCnep,
   getContratos,
@@ -170,6 +171,29 @@ export const TOOLS: Anthropic.Tool[] = [
         pagina: { type: 'integer', default: 1 },
       },
       required: ['codigo_orgao'],
+    },
+  },
+  {
+    name: 'get_cartoes',
+    description:
+      'List transactions on federal corporate cards (Cartão de Pagamento do Governo Federal — CPGF, CPCC) for a year. Each row carries the portador (cardholder name + CPF), the establishment (with CNPJ + municipality), tipo de cartão, tipo de transação (saque ou compra), data e valor. Use for "gastos com cartão corporativo", "saques do CPGF", "o que o ministro X comprou no cartão", or to follow a specific establishment via its CNPJ.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        ano: { type: 'integer' },
+        codigo_orgao: {
+          type: 'string',
+          description:
+            'Opcional. Código SIAFI para restringir a busca a um órgão. Sem ele, retorna gastos com cartão de todo o Executivo federal.',
+        },
+        cpf_portador: {
+          type: 'string',
+          description:
+            'Opcional. CPF do portador (pode vir formatado ou não). Use quando o usuário pergunta sobre um cardholder específico que já apareceu numa busca anterior.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['ano'],
     },
   },
   {
@@ -422,6 +446,13 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         ano: Number(input.ano),
         ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
         ...(input.modalidade !== undefined ? { modalidade: Number(input.modalidade) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_cartoes':
+      return await getCartoes({
+        ano: Number(input.ano),
+        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
+        ...(input.cpf_portador ? { cpfPortador: String(input.cpf_portador) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     case 'get_emendas':
