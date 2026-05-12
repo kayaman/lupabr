@@ -196,6 +196,50 @@ export async function getCeis(args: {
 }
 
 /**
+ * /cnep — Cadastro Nacional de Empresas Punidas, the companion list to CEIS
+ * but specifically for sanctions under the Lei Anticorrupção (Lei 12.846).
+ * Differs from CEIS in two ways worth knowing:
+ *   1. Adds `valorMulta` — the monetary fine attached to each sanction.
+ *   2. Tends to cover companies caught in corruption / harm-to-public-admin
+ *      cases (CEIS is broader — also bidder fraud, contract default, etc.).
+ * Combined with CEIS, the two cover the full federal sanction picture.
+ */
+const CnepEntrySchema = z.looseObject({
+  cpfFormatado: z.string().optional(),
+  cnpjFormatado: z.string().optional(),
+  nomeInformado: z.string().optional(),
+  razaoSocial: z.string().optional(),
+  nomeFantasia: z.string().optional(),
+  dataInicioSancao: z.string().optional(),
+  dataFinalSancao: z.string().optional(),
+  valorMulta: z.number().optional(),
+  orgaoSancionador: z
+    .looseObject({
+      nome: z.string().optional(),
+      siglaUf: z.string().optional(),
+      poder: z.string().optional(),
+    })
+    .optional(),
+  tipoSancao: z.looseObject({ descricao: z.string().optional() }).optional(),
+  fundamentacao: z.string().optional(),
+  detalhamento: z.string().optional(),
+});
+export type CnepEntry = z.infer<typeof CnepEntrySchema>;
+const CnepSchema = z.array(CnepEntrySchema);
+
+export async function getCnep(args: {
+  cpfCnpj?: string;
+  nome?: string;
+  pagina?: number;
+}): Promise<CnepEntry[]> {
+  return request('/cnep', CnepSchema, {
+    ...(args.cpfCnpj ? { cpfCnpj: args.cpfCnpj } : {}),
+    ...(args.nome ? { nome: args.nome } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /emendas — parliamentary amendments (earmarks) authored by deputies,
  * senators, and commissions. Each row pins a chunk of the federal budget to
  * a named author + function + locality, then exposes how much of it has been
