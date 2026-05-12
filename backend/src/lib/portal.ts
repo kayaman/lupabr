@@ -283,6 +283,60 @@ export async function getEmendas(args: {
 }
 
 /**
+ * /licitacoes — procurement bidding records. Each row is one licitação
+ * (auction / dispensa / pregão / convite / etc.) — the pre-contract step
+ * that determines who wins a federal contract. Reading this alongside
+ * /contratos completes the procurement chain: licitação → contrato →
+ * empenho → favorecido → CEIS/CNEP. The Portal requires a date range; we
+ * bracket a single `ano` to Jan 1 → Dec 31 the same way get_viagens does.
+ *
+ * `modalidade` filters on the Portal's modality code (1 = Convite, 2 =
+ * Tomada de preços, 3 = Concorrência, 4 = Concurso, 5 = Leilão, 20 =
+ * Pregão, 22 = Dispensa, etc.) — supplied as a free-form number so the
+ * agent can pass through whatever the user asks for.
+ */
+const LicitacaoSchema = z.looseObject({
+  id: z.string().optional(),
+  numero: z.string().optional(),
+  dataAbertura: z.string().optional(),
+  dataPublicacao: z.string().optional(),
+  dataResultadoCompra: z.string().optional(),
+  modalidade: z
+    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+  situacaoCompra: z.looseObject({ descricao: z.string().optional() }).optional(),
+  valorLicitacao: z.number().optional(),
+  objeto: z.string().optional(),
+  unidadeGestora: z
+    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+  orgao: z
+    .looseObject({
+      codigoSiafi: z.string().optional(),
+      descricao: z.string().optional(),
+    })
+    .optional(),
+});
+export type Licitacao = z.infer<typeof LicitacaoSchema>;
+const LicitacoesSchema = z.array(LicitacaoSchema);
+
+export async function getLicitacoes(args: {
+  ano: number;
+  codigoOrgao?: string;
+  modalidade?: number;
+  pagina?: number;
+}): Promise<Licitacao[]> {
+  const ano = args.ano;
+  return request('/licitacoes', LicitacoesSchema, {
+    dataInicial: `${ano}-01-01`,
+    dataFinal: `${ano}-12-31`,
+    ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
+    ...(args.modalidade !== undefined ? { codigoModalidade: args.modalidade } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /viagens — federal travel reimbursements (diárias + passagens). Cidadãos
  * read this to spot expensive ministerial trips. The Portal endpoint requires
  * a date range; we accept a single `ano` and bracket it to Jan 1 → Dec 31.
