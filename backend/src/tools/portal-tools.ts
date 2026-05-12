@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import {
   type DespesaPorFuncao,
   getCeis,
+  getCnep,
   getContratos,
   getDespesasPorOrgao,
   getEmendas,
@@ -210,6 +211,26 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'get_cnep',
+    description:
+      'Look up the CNEP (Cadastro Nacional de Empresas Punidas) — sanctions under the Lei Anticorrupção (Lei 12.846). Each row carries valorMulta (the monetary fine), tipoSancao, orgaoSancionador, and dates. Use ALONGSIDE get_ceis for a full "está sancionada?" check — CEIS catches barred-from-contracting cases, CNEP catches corruption-act fines. Provide cpf_cnpj (preferred) or nome.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        cpf_cnpj: {
+          type: 'string',
+          description:
+            'CPF ou CNPJ a verificar. Vem normalmente de contrato.fornecedor.cnpjCpf ou empenho.favorecido.cnpjCpf.',
+        },
+        nome: {
+          type: 'string',
+          description: 'Busca parcial pelo nome / razão social.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+    },
+  },
+  {
     name: 'get_emendas',
     description:
       'List parliamentary amendments (emendas parlamentares) for a year, optionally narrowed by author name or author type. Each row carries the autor (deputado/senador/comissão/bancada), localidade, função orçamentária, and how much was empenhado / liquidado / pago. Use this for questions about parliamentary earmarks, what a specific politician has authored, top authors, or where amendment money was directed.',
@@ -381,6 +402,12 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
       });
     case 'get_ceis':
       return await getCeis({
+        ...(input.cpf_cnpj ? { cpfCnpj: String(input.cpf_cnpj) } : {}),
+        ...(input.nome ? { nome: String(input.nome) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_cnep':
+      return await getCnep({
         ...(input.cpf_cnpj ? { cpfCnpj: String(input.cpf_cnpj) } : {}),
         ...(input.nome ? { nome: String(input.nome) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
