@@ -283,6 +283,58 @@ export async function getEmendas(args: {
 }
 
 /**
+ * /cartoes — federal corporate-card transactions (Cartão de Pagamento do
+ * Governo Federal — CPGF, CPCC). Each row is one purchase on a federal
+ * card: portador (cardholder CPF + name), establishment, transaction
+ * date, value, type. Always-on journalism interest — "what did the
+ * minister buy on the federal card last quarter?" — and tied to the
+ * favorecido surface via estabelecimento.cnpjFormatado.
+ *
+ * Same single-year bracketing as get_viagens / get_licitacoes. Optional
+ * codigoOrgao narrows by ministry; optional cpfPortador (with the format
+ * the Portal accepts — masked or unmasked) narrows to one cardholder.
+ */
+const CartaoTransacaoSchema = z.looseObject({
+  id: z.string().optional(),
+  dataTransacao: z.string().optional(),
+  valorTransacao: z.number().optional(),
+  portador: z
+    .looseObject({ nome: z.string().optional(), cpfFormatado: z.string().optional() })
+    .optional(),
+  orgao: z
+    .looseObject({ codigoSiafi: z.string().optional(), descricao: z.string().optional() })
+    .optional(),
+  tipoCartao: z.looseObject({ descricao: z.string().optional() }).optional(),
+  tipoTransacao: z.looseObject({ descricao: z.string().optional() }).optional(),
+  estabelecimento: z
+    .looseObject({
+      nome: z.string().optional(),
+      cnpjFormatado: z.string().optional(),
+      municipio: z.string().optional(),
+      estado: z.string().optional(),
+    })
+    .optional(),
+});
+export type CartaoTransacao = z.infer<typeof CartaoTransacaoSchema>;
+const CartoesSchema = z.array(CartaoTransacaoSchema);
+
+export async function getCartoes(args: {
+  ano: number;
+  codigoOrgao?: string;
+  cpfPortador?: string;
+  pagina?: number;
+}): Promise<CartaoTransacao[]> {
+  const ano = args.ano;
+  return request('/cartoes', CartoesSchema, {
+    dataExtratoInicio: `${ano}-01-01`,
+    dataExtratoFim: `${ano}-12-31`,
+    ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
+    ...(args.cpfPortador ? { cpfPortador: args.cpfPortador } : {}),
+    pagina: args.pagina ?? 1,
+  });
+}
+
+/**
  * /licitacoes — procurement bidding records. Each row is one licitação
  * (auction / dispensa / pregão / convite / etc.) — the pre-contract step
  * that determines who wins a federal contract. Reading this alongside
