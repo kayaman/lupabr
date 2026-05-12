@@ -7,6 +7,7 @@ import {
   getDespesasPorOrgao,
   getEmendas,
   getEmpenhos,
+  getLicitacoes,
   getServidores,
   getViagens,
   searchOrgaos,
@@ -169,6 +170,29 @@ export const TOOLS: Anthropic.Tool[] = [
         pagina: { type: 'integer', default: 1 },
       },
       required: ['codigo_orgao'],
+    },
+  },
+  {
+    name: 'get_licitacoes',
+    description:
+      'List federal procurement biddings (licitações) for a year, optionally narrowed by ministry/agency and/or modality code. Each row carries dataAbertura, modalidade (Pregão / Concorrência / Dispensa / etc.), situacaoCompra, valorLicitacao, objeto, and unidade gestora. Use this to answer "como foi licitado?" or "houve dispensa de licitação?" questions, and to chain forward into get_contratos when the user asks about the eventual winner.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        ano: { type: 'integer' },
+        codigo_orgao: {
+          type: 'string',
+          description:
+            'Opcional. Código SIAFI do órgão para restringir a busca. Sem ele, retorna licitações de todo o Executivo federal.',
+        },
+        modalidade: {
+          type: 'integer',
+          description:
+            'Opcional. Código da modalidade. 1=Convite, 2=Tomada de preços, 3=Concorrência, 5=Leilão, 20=Pregão, 22=Dispensa, 33=Inexigibilidade. Use 22 quando o usuário perguntar por dispensa de licitação.',
+        },
+        pagina: { type: 'integer', default: 1 },
+      },
+      required: ['ano'],
     },
   },
   {
@@ -391,6 +415,13 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
       return await getViagens({
         ano: Number(input.ano),
         ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
+        pagina: input.pagina ? Number(input.pagina) : 1,
+      });
+    case 'get_licitacoes':
+      return await getLicitacoes({
+        ano: Number(input.ano),
+        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
+        ...(input.modalidade !== undefined ? { modalidade: Number(input.modalidade) } : {}),
         pagina: input.pagina ? Number(input.pagina) : 1,
       });
     case 'get_emendas':
