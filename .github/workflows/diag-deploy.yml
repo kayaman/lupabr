@@ -1,8 +1,7 @@
 name: Diag deploy (one-shot)
 
-# Temporary diagnostics v6: import the 2 surviving CloudFront OACs using a
-# paginated JSON list parsed in Python (JMESPath lookup returned None),
-# then apply capturing errors as annotations. Delete once deploy is green.
+# Temporary diagnostics v7: distributions + API are up; capture the
+# remaining apply error (suspect Cognito custom domain) as annotations.
 
 on:
   push:
@@ -34,40 +33,18 @@ jobs:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
           aws-region: us-east-1
 
-      - name: Import surviving OACs (paginated list via Python)
+      - name: Probe Cognito and ACM
         run: |
-          terraform -chdir=infra/terraform init -input=false >/dev/null 2>&1
-          python3 - <<'PY'
-          import subprocess, json
-          def run(cmd):
-              r = subprocess.run(cmd, capture_output=True, text=True)
-              return r.returncode, r.stdout.strip(), r.stderr.strip()
-          rc, out, err = run(["aws","cloudfront","list-origin-access-controls","--output","json"])
-          items = []
-          if rc == 0 and out:
-              try:
-                  items = json.loads(out).get("OriginAccessControls",{}).get("Items",[]) or []
-              except Exception as e:
-                  print(f"::warning title=DIAG-oac-parse-error::{str(e)[:200]} out={out[:200]}")
-          else:
-              print(f"::warning title=DIAG-oac-list-error::rc={rc} err={err[:300]}")
-          names = [i.get("Name","") for i in items]
-          lup = [i for i in items if i.get("Name","").startswith("lupabr-")]
-          print(f"::warning title=DIAG-oac-count::total={len(items)} lupabr={len(lup)} sample={','.join(names[:15])[:300]}")
-          addr = {"lupabr-marketing-oac":"module.marketing.aws_cloudfront_origin_access_control.this",
-                  "lupabr-web-app-oac":"module.web_app.aws_cloudfront_origin_access_control.this"}
-          for it in lup:
-              nm, oid = it["Name"], it["Id"]
-              a = addr.get(nm)
-              if not a:
-                  print(f"::warning title=DIAG-oac-unknown::{nm}"); continue
-              rc2, o2, e2 = run(["terraform","-chdir=infra/terraform","import","-input=false","-no-color",a,oid])
-              msg = " ".join((o2+e2).split())[:250]
-              print(f"::warning title=DIAG-oac-import-{nm}::rc={rc2} {msg}")
-          PY
+          emit() { echo "::warning title=DIAG-$1::$2"; }
+          P=$(aws cognito-idp list-user-pools --max-results 60 --query "UserPools[?Name=='lupabr-prod'].{Id:Id,Name:Name}" --output text 2>&1 | tr '\t' ' ')
+          emit "cognito-lupabr-prod" "${P:-none}"
+          A=$(aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?contains(DomainName,'lupabr')].[DomainName,Status]" --output text 2>&1 | tr '\t' '@')
+          emit "acm-lupabr-certs" "${A:-none}"
+          echo probes done
 
       - name: Terraform apply (capture errors)
         run: |
+          terraform -chdir=infra/terraform init -input=false >/dev/null 2>&1
           EC=0; terraform -chdir=infra/terraform apply -auto-approve -input=false -no-color > /tmp/apply.txt 2>&1 || EC=$?
           echo "apply exit=$EC"
           python3 - <<'PY'
