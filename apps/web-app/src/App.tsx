@@ -708,7 +708,7 @@ export function App() {
     // so the clipboard payload leads with the citizen-grade framing.
     const text = lede ? `${lede}\n\n${body}` : body;
     try {
-      await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.com`);
+      await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.magj.dev`);
       setCopyToast('Resposta copiada.');
     } catch {
       setCopyToast('Não foi possível copiar.');

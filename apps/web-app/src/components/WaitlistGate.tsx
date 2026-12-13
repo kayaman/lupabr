@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { login } from '../lib/auth';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.com').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.magj.dev').replace(/\/$/, '');
 
 type Status = 'idle' | 'submitting' | 'success' | 'rate_limited' | 'error';
 

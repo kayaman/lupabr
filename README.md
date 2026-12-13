@@ -9,8 +9,8 @@ Lupa Brasil is a conversational AI product layered over Brazil's [Portal da Tran
 ```
 design-system/         # design tokens + brand SVGs (single source of truth)
 apps/
-  marketing/           # static HTML/CSS landing site → lupabr.com
-  web-app/             # Vite + React + TS chat SPA → app.lupabr.com
+  marketing/           # static HTML/CSS landing site → lupabr.magj.dev
+  web-app/             # Vite + React + TS chat SPA → app.lupabr.magj.dev
 backend/               # Node 20 Lambdas (Claude + Portal da Transparência)
 infra/
   bootstrap/           # one-shot: TF state, OIDC provider, bootstrap role
@@ -39,10 +39,10 @@ npm run dev:backend
 
 | | |
 |---|---|
-| Marketing | https://lupabr.com |
-| Web app | https://app.lupabr.com |
-| API | https://api.lupabr.com |
-| Auth (Cognito hosted UI) | https://auth.lupabr.com |
+| Marketing | https://lupabr.magj.dev |
+| Web app | https://app.lupabr.magj.dev |
+| API | https://api.lupabr.magj.dev |
+| Auth (Cognito hosted UI) | https://auth.lupabr.magj.dev |
 
 ## Deployment
 
@@ -58,7 +58,7 @@ Pull requests run `ci.yml` — `terraform plan`, Biome lint, and Vitest.
 
 ## Closed-beta access
 
-Sign-up is gated by `ADMIN_EMAILS` (comma-separated, default `m@rco.sh`). The Cognito PreSignUp Lambda rejects any email not on that list, and the `/ask` and `/conversations` Lambdas enforce the same gate from the JWT's `email` claim. Public visitors land on a waitlist form at `app.lupabr.com`; each new signup writes to DynamoDB (`PK="WAITLIST"`) and publishes to the `lupabr-prod-waitlist-signups` SNS topic, which emails the address in `var.waitlist_notify_email` (default `m@rco.sh`).
+Sign-up is gated by `ADMIN_EMAILS` (comma-separated, default `m@rco.sh`). The Cognito PreSignUp Lambda rejects any email not on that list, and the `/ask` and `/conversations` Lambdas enforce the same gate from the JWT's `email` claim. Public visitors land on a waitlist form at `app.lupabr.magj.dev`; each new signup writes to DynamoDB (`PK="WAITLIST"`) and publishes to the `lupabr-prod-waitlist-signups` SNS topic, which emails the address in `var.waitlist_notify_email` (default `m@rco.sh`).
 
 To add a new admin: edit `var.admin_emails` (in `infra/terraform.tfvars` or your wrapper) and `terraform apply`. The change updates the env on both the `ask` and `presignup` Lambdas in a single deploy.
 

@@ -103,7 +103,7 @@ export function PublicConversation({ token }: { token: string }) {
         <main className="public-main public-error">
           <h1>{ERROR_COPY[error].title}</h1>
           <p>{ERROR_COPY[error].body}</p>
-          <a className="public-cta" href="https://app.lupabr.com">
+          <a className="public-cta" href="https://app.lupabr.magj.dev">
             Abrir Lupa
           </a>
         </main>
@@ -169,8 +169,8 @@ export function PublicConversation({ token }: { token: string }) {
             className="public-cta"
             href={
               firstQuestion
-                ? `https://app.lupabr.com/?ask=${encodeURIComponent(firstQuestion)}`
-                : 'https://app.lupabr.com'
+                ? `https://app.lupabr.magj.dev/?ask=${encodeURIComponent(firstQuestion)}`
+                : 'https://app.lupabr.magj.dev'
             }
           >
             Abrir esta pergunta no Lupa
@@ -209,7 +209,7 @@ const ERROR_COPY: Record<
 function PublicHeader() {
   return (
     <header className="public-header">
-      <a className="public-brand" href="https://lupabr.com">
+      <a className="public-brand" href="https://lupabr.magj.dev">
         <span className="public-brand-mark">Lupa</span>
         <span className="public-brand-tag">·</span>
         <span className="public-brand-sub">Brasil</span>

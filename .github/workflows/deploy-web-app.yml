@@ -13,44 +13,57 @@ permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: deploy-web-app
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      VITE_API_BASE_URL: https://api.lupabr.com
-      VITE_COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
-      VITE_COGNITO_CLIENT_ID: ${{ vars.COGNITO_CLIENT_ID }}
-      VITE_COGNITO_DOMAIN: auth.lupabr.com
-      VITE_AUTH_REDIRECT_SIGN_IN: https://app.lupabr.com/
-      VITE_AUTH_REDIRECT_SIGN_OUT: https://app.lupabr.com/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
-      - run: npm run -w apps/web-app build
+
+      # Resolve bucket/distribution/Cognito IDs from Terraform state
+      # (source of truth) instead of repo variables, which drift whenever
+      # resources are recreated. The bootstrap-admin role is used only for
+      # this read; the sync/invalidate below re-assumes the
+      # least-privilege deploy role.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
+          aws-region: us-east-1
+      - name: Resolve targets from TF state
+        id: tf
+        run: |
+          aws s3 cp s3://lupabr-tf-state/envs/prod/terraform.tfstate /tmp/state.json
+          python3 - <<'PY'
+          import json, os
+          outputs = json.load(open('/tmp/state.json')).get('outputs', {})
+          def val(k):
+              v = outputs.get(k, {}).get('value', '')
+              if not v: raise SystemExit(f'terraform output {k} missing - run deploy-backend first')
+              return v
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f"bucket={val('web_app_bucket')}\n")
+              f.write(f"dist={val('web_app_distribution_id')}\n")
+              f.write(f"pool_id={val('user_pool_id')}\n")
+              f.write(f"client_id={val('user_pool_client_id')}\n")
+          PY
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-deploy
           aws-region: us-east-1
 
-      - name: Resolve targets
-        id: tf
-        run: |
-          BUCKET="${{ vars.WEB_APP_BUCKET }}"
-          DIST="${{ vars.WEB_APP_DISTRIBUTION_ID }}"
-          if [ -z "$BUCKET" ] || [ -z "$DIST" ]; then
-            echo "Set repo variables WEB_APP_BUCKET and WEB_APP_DISTRIBUTION_ID from terraform outputs."
-            exit 1
-          fi
-          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
-          echo "dist=$DIST" >> "$GITHUB_OUTPUT"
+      - name: Build web app
+        run: npm ci && npm run -w apps/web-app build
+        env:
+          VITE_API_BASE_URL: https://api.lupabr.magj.dev
+          VITE_COGNITO_USER_POOL_ID: ${{ steps.tf.outputs.pool_id }}
+          VITE_COGNITO_CLIENT_ID: ${{ steps.tf.outputs.client_id }}
+          VITE_COGNITO_DOMAIN: auth.lupabr.magj.dev
+          VITE_AUTH_REDIRECT_SIGN_IN: https://app.lupabr.magj.dev/
+          VITE_AUTH_REDIRECT_SIGN_OUT: https://app.lupabr.magj.dev/
 
       - name: Sync to S3
         run: |

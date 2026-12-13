@@ -13,10 +13,6 @@ permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: deploy-marketing
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -28,22 +24,35 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run -w apps/marketing build
+
+      # Resolve bucket/distribution from Terraform state (source of truth)
+      # instead of repo variables, which drift whenever resources are
+      # recreated. The bootstrap-admin role is used only for this read;
+      # the sync/invalidate below re-assumes the least-privilege deploy role.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
+          aws-region: us-east-1
+      - name: Resolve targets from TF state
+        id: tf
+        run: |
+          aws s3 cp s3://lupabr-tf-state/envs/prod/terraform.tfstate /tmp/state.json
+          python3 - <<'PY'
+          import json, os
+          outputs = json.load(open('/tmp/state.json')).get('outputs', {})
+          def val(k):
+              v = outputs.get(k, {}).get('value', '')
+              if not v: raise SystemExit(f'terraform output {k} missing - run deploy-backend first')
+              return v
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f"bucket={val('marketing_bucket')}\n")
+              f.write(f"dist={val('marketing_distribution_id')}\n")
+          PY
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-deploy
           aws-region: us-east-1
-
-      - name: Get bucket and distribution
-        id: tf
-        run: |
-          BUCKET="${{ vars.MARKETING_BUCKET }}"
-          DIST="${{ vars.MARKETING_DISTRIBUTION_ID }}"
-          if [ -z "$BUCKET" ] || [ -z "$DIST" ]; then
-            echo "Set repo variables MARKETING_BUCKET and MARKETING_DISTRIBUTION_ID from terraform outputs."
-            exit 1
-          fi
-          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
-          echo "dist=$DIST" >> "$GITHUB_OUTPUT"
 
       - name: Sync to S3
         run: |

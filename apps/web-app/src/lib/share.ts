@@ -53,10 +53,10 @@ export function buildShareText(args: {
   const headline = callout ? `${callout.number} — ${callout.label}` : '';
   const body = headline && lead ? `${headline}\n\n${lead}` : headline || lead || '';
   const truncated = body.length > 280 ? `${body.slice(0, 277).trim()}…` : body;
-  const text = `${truncated}\n\nPelo Lupa Brasil — lupabr.com`;
+  const text = `${truncated}\n\nPelo Lupa Brasil — lupabr.magj.dev`;
   return {
     title: question.length > 80 ? `${question.slice(0, 77)}…` : question,
     text,
-    url: 'https://lupabr.com',
+    url: 'https://lupabr.magj.dev',
   };
 }

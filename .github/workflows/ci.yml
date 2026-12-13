@@ -43,12 +43,12 @@ jobs:
         env:
           # Production-bundle env so the Lighthouse run reflects what ships.
           # Cognito ids are not secrets (they appear in every browser bundle).
-          VITE_API_BASE_URL: https://api.lupabr.com
+          VITE_API_BASE_URL: https://api.lupabr.magj.dev
           VITE_COGNITO_USER_POOL_ID: us-east-1_H3ufzE7R5
           VITE_COGNITO_CLIENT_ID: 58ao96trkln82obm7310of6c4o
-          VITE_COGNITO_DOMAIN: auth.lupabr.com
-          VITE_AUTH_REDIRECT_SIGN_IN: https://app.lupabr.com/
-          VITE_AUTH_REDIRECT_SIGN_OUT: https://app.lupabr.com/
+          VITE_COGNITO_DOMAIN: auth.lupabr.magj.dev
+          VITE_AUTH_REDIRECT_SIGN_IN: https://app.lupabr.magj.dev/
+          VITE_AUTH_REDIRECT_SIGN_OUT: https://app.lupabr.magj.dev/
       - name: Lighthouse CI
         run: npx lhci autorun --config=apps/web-app/lighthouserc.cjs
         env:
