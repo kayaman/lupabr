@@ -1,4 +1,9 @@
 # Origin S3 bucket — private, accessed only via CloudFront OAC.
+# NOTE: OAC names carry a "-2" suffix because the original
+# "lupabr-{marketing,web-app}-oac" controls survived the Dec 2026 teardown
+# but are not returned by ListOriginAccessControls, so they can neither be
+# imported nor deleted by name. The orphans are harmless (account-level,
+# unattached, free); delete them manually if they ever become listable.
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
 }
@@ -19,7 +24,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 }
 
 resource "aws_cloudfront_origin_access_control" "this" {
-  name                              = "${var.project}-${var.name}-oac"
+  name                              = "${var.project}-${var.name}-oac2"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
