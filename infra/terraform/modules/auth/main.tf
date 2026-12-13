@@ -32,6 +32,15 @@ resource "aws_cognito_user_pool" "this" {
     user_verification = "preferred"
   }
 
+  # MFA must be explicitly OPTIONAL: with sign_in_policy below configuring
+  # first factors, the implicit default (OFF) makes the provider send
+  # "turn off MFA" together with authenticator configuration to
+  # SetUserPoolMfaConfig, which Cognito rejects on fresh pool creation
+  # ("can't turn off MFA and configure an MFA together"). OPTIONAL keeps
+  # MFA available without forcing a second factor beyond the first-factor
+  # policy. (Existing-pool updates never hit this; only fresh creates do.)
+  mfa_configuration = "OPTIONAL"
+
   # Make passkey the preferred first factor; password stays as fallback.
   # SMS-only is excluded — still used for phone verification but never as
   # a primary auth factor.
