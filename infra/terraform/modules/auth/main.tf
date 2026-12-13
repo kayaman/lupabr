@@ -23,7 +23,7 @@ resource "aws_cognito_user_pool" "this" {
   }
 
   # Relying-party = the parent domain so a passkey created on
-  # app.lupabr.com works on lupabr.com if we ever add sign-in there.
+  # app.lupabr.magj.dev works on lupabr.magj.dev if we ever add sign-in there.
   # `preferred` UV asks for biometric/PIN when available, falls back to
   # presence-only on USB security keys without a fingerprint reader —
   # `required` would lock those users out, `discouraged` is a UX disaster.

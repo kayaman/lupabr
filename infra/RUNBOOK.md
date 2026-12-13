@@ -17,7 +17,7 @@ Both are derived from the data we hold (chat history, conversation metadata, fee
 2. **Declare** — open an incident channel in Slack named `inc-YYYY-MM-DD-<short>`. Post the symptom + current time.
 3. **Triage** — establish whether it's a software bug, infra outage, regional outage, data loss, or compromise. Decide which sections of this runbook apply.
 4. **Mitigate** — preferred order: (a) revert recent deploy, (b) feature-flag the bad code path, (c) redirect traffic, (d) restore from backup.
-5. **Communicate** — every 30 min: post status to `#status-internal`. If user-visible >15 min, post to `lupabr.com/status` (when it exists; for now, marketing footer "Estamos investigando…").
+5. **Communicate** — every 30 min: post status to `#status-internal`. If user-visible >15 min, post to `lupabr.magj.dev/status` (when it exists; for now, marketing footer "Estamos investigando…").
 6. **Resolve** — declare service restored. Capture the timeline, root cause hypothesis, and customer impact.
 7. **Postmortem** — within 5 working days, write a blameless postmortem in `docs/postmortems/YYYY-MM-DD-<short>.md`.
 
@@ -29,7 +29,7 @@ Both are derived from the data we hold (chat history, conversation metadata, fee
 | Backup on-call | (open) | — |
 | AWS Enterprise Support | n/a (Developer plan) | open ticket via console |
 | Anthropic API support | per dashboard | https://console.anthropic.com |
-| Domain (lupabr.com) | Registrar account | password manager → "lupabr.com registrar" |
+| Domain (magj.dev / lupabr.magj.dev) | GoDaddy registrar; Route 53 zone `magj.dev` (same account) | password manager → "magj.dev registrar" |
 
 ## Per-component restore
 
@@ -112,7 +112,7 @@ This is the worst-case scenario. Verified target: complete in **<4 hours**.
 6. **DNS** — if the registrar is the same, Route 53 zone records are already pointing here; propagation ≤30 min. If the AWS account changed, the registrar's NS records need updating to the new zone's nameservers (publish-then-wait, up to 24 h — outside the 4 h RTO).
 7. **Restore data** — see "DynamoDB" section above. If a fresh, empty `lupabr-prod` is acceptable for the recovery scenario (e.g., demo restore), skip this step.
 8. **Verify** —
-   - `curl -fsS https://api.lupabr.com/conversations` → returns 401 (auth required) — proves API + auth are wired.
+   - `curl -fsS https://api.lupabr.magj.dev/conversations` → returns 401 (auth required) — proves API + auth are wired.
    - Sign-in via the hosted UI → ask one question → answer + sources render.
    - Cognito sign-up flow with a throwaway email → presignup Lambda fires → user lands in chat.
 

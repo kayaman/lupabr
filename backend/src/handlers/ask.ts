@@ -35,7 +35,7 @@ type AskResponse = {
 };
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
+  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.magj.dev',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',

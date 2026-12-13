@@ -29,7 +29,7 @@ import {
 import { isUlid } from '../lib/validate';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
+  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.magj.dev',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, PATCH, OPTIONS',
   'Content-Type': 'application/json',
@@ -90,7 +90,7 @@ export const handler = async (
   if (method === 'GET' && !id && path.endsWith('/shares')) {
     if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
     const items = await listActiveSharesByOwner(sub);
-    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.magj.dev';
     return ok(
       200,
       items.map((s) => ({
@@ -315,7 +315,7 @@ export const handler = async (
       token: token.slice(0, 14),
       expiresAt: stored.expiresAt,
     });
-    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.magj.dev';
     return ok(200, {
       token,
       url: `${appOrigin}/c/${id}?t=${token}`,

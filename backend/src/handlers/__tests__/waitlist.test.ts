@@ -93,9 +93,9 @@ function makeEvent(opts: EventOpts = {}): APIGatewayProxyEventV2 {
 
 describe('POST /waitlist handler', () => {
   it('OPTIONS preflight returns 204 with CORS headers when origin is allowed', async () => {
-    const res = await handler(makeEvent({ method: 'OPTIONS', origin: 'https://lupabr.com' }));
+    const res = await handler(makeEvent({ method: 'OPTIONS', origin: 'https://lupabr.magj.dev' }));
     expect(res.statusCode).toBe(204);
-    expect(res.headers?.['Access-Control-Allow-Origin']).toBe('https://lupabr.com');
+    expect(res.headers?.['Access-Control-Allow-Origin']).toBe('https://lupabr.magj.dev');
     expect(res.headers?.['Access-Control-Allow-Methods']).toContain('POST');
   });
 
@@ -135,7 +135,7 @@ describe('POST /waitlist handler', () => {
     const res = await handler(
       makeEvent({
         body: JSON.stringify({ email: 'A@B.co', name: 'Alice', role: 'Jornalista' }),
-        origin: 'https://lupabr.com',
+        origin: 'https://lupabr.magj.dev',
         userAgent: 'Mozilla/5.0',
       }),
     );
@@ -182,9 +182,9 @@ describe('POST /waitlist handler', () => {
     addToWaitlistMock.mockResolvedValue({ created: false });
 
     const allowed = await handler(
-      makeEvent({ body: JSON.stringify({ email: 'a@b.co' }), origin: 'https://lupabr.com' }),
+      makeEvent({ body: JSON.stringify({ email: 'a@b.co' }), origin: 'https://lupabr.magj.dev' }),
     );
-    expect(allowed.headers?.['Access-Control-Allow-Origin']).toBe('https://lupabr.com');
+    expect(allowed.headers?.['Access-Control-Allow-Origin']).toBe('https://lupabr.magj.dev');
 
     const evil = await handler(
       makeEvent({ body: JSON.stringify({ email: 'a@b.co' }), origin: 'https://evil.example' }),

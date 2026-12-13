@@ -56,7 +56,7 @@ variable "public_links_enabled" {
 # user. Default matches the production app domain; staging would override.
 variable "app_origin" {
   type    = string
-  default = "https://app.lupabr.com"
+  default = "https://app.lupabr.magj.dev"
 }
 
 # Admin-only beta. Comma-separated, case-insensitive. Read by both the

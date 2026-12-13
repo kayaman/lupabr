@@ -9,7 +9,7 @@ import { isE164 } from '../lib/validate';
  * directly to the hosted UI, so the message here is PT-BR.
  */
 const REJECT_MESSAGE =
-  'Lupa está em beta privado. Entre na lista de espera em lupabr.com para ser notificado quando abrir.';
+  'Lupa está em beta privado. Entre na lista de espera em lupabr.magj.dev para ser notificado quando abrir.';
 
 export const handler: PreSignUpTriggerHandler = async (event: PreSignUpTriggerEvent) => {
   const sub = event.request.userAttributes.sub;

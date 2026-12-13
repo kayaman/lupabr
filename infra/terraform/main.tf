@@ -90,8 +90,11 @@ provider "aws" {
 # so a single provider is enough.
 
 data "aws_caller_identity" "current" {}
+# lupabr.magj.dev is a subdomain of magj.dev, whose hosted zone already
+# lives in this account. All lupabr records go directly in the parent zone:
+# no child-zone delegation to configure, no extra $0.50/mo zone.
 data "aws_route53_zone" "primary" {
-  name = "${var.domain}."
+  name = "magj.dev."
 }
 
 # ---- ACM cert covering apex + wildcard ----
@@ -134,7 +137,7 @@ data "aws_secretsmanager_secret" "portal" {
 
 # ---- Cognito ----
 # IMPORTANT: aws_cognito_user_pool_domain validates that the *parent* domain
-# (lupabr.com) has at least one DNS A record. The marketing CloudFront alias
+# (lupabr.magj.dev) has at least one DNS A record. The marketing CloudFront alias
 # provides that, so auth must be created after marketing.
 module "auth" {
   source    = "./modules/auth"
@@ -196,6 +199,7 @@ module "marketing" {
   stage        = var.stage
   name         = "marketing"
   fqdn         = var.domain
+  apex_domain  = var.domain
   zone_id      = data.aws_route53_zone.primary.zone_id
   acm_cert_arn = aws_acm_certificate_validation.wildcard.certificate_arn
   spa_fallback = false
@@ -210,6 +214,7 @@ module "web_app" {
   stage        = var.stage
   name         = "web-app"
   fqdn         = "app.${var.domain}"
+  apex_domain  = var.domain
   zone_id      = data.aws_route53_zone.primary.zone_id
   acm_cert_arn = aws_acm_certificate_validation.wildcard.certificate_arn
   spa_fallback = true

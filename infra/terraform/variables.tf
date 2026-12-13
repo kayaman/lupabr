@@ -15,7 +15,7 @@ variable "stage" {
 
 variable "domain" {
   type    = string
-  default = "lupabr.com"
+  default = "lupabr.magj.dev"
 }
 
 variable "github_owner" {

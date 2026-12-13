@@ -449,8 +449,8 @@ resource "aws_apigatewayv2_api" "this" {
   name          = "${var.project}-${var.stage}-api"
   protocol_type = "HTTP"
   cors_configuration {
-    # NF-D-1: trending is public + read by both lupabr.com and app.lupabr.com.
-    allow_origins = [var.cors_origin, "https://lupabr.com", "http://localhost:5173", "http://localhost:5174"]
+    # NF-D-1: trending is public + read by both the marketing and app origins.
+    allow_origins = [var.cors_origin, "https://${var.domain}", "http://localhost:5173", "http://localhost:5174"]
     allow_methods = ["GET", "POST", "DELETE", "OPTIONS"]
     allow_headers = ["Authorization", "Content-Type", "Idempotency-Key"]
     max_age       = 600
@@ -708,7 +708,7 @@ resource "aws_lambda_permission" "conversations" {
   source_arn    = "${aws_apigatewayv2_api.this.execution_arn}/*/*"
 }
 
-# ---- Custom domain api.lupabr.com ----
+# ---- Custom domain: api.<domain> ----
 resource "aws_apigatewayv2_domain_name" "this" {
   domain_name = "api.${var.domain}"
 

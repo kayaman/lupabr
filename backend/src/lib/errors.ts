@@ -61,7 +61,7 @@ const CATALOG: Catalog = {
   not_admin: {
     httpStatus: 403,
     message:
-      'Lupa está em beta privado. Entre na lista de espera em lupabr.com para ser notificado quando abrir.',
+      'Lupa está em beta privado. Entre na lista de espera em lupabr.magj.dev para ser notificado quando abrir.',
   },
   rate_limited: {
     httpStatus: 429,
