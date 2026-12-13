@@ -1,8 +1,9 @@
 name: Diag deploy (one-shot)
 
-# Temporary diagnostics v2: deploy-backend apply keeps failing fast.
-# This captures terraform plan + apply Error blocks as annotations
-# (readable without repo-admin rights). Delete once deploy is green.
+# Temporary diagnostics v3: adopt teardown survivors (IAM roles, SNS
+# topics, API GW, budgets, log groups) via terraform import into the
+# recreated state, then apply capturing errors as annotations.
+# Delete once deploy is green.
 
 on:
   push:
@@ -34,44 +35,55 @@ jobs:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
           aws-region: us-east-1
 
-      - name: Probe AWS state
-        run: |
-          emit() { echo "::warning title=DIAG-$1::$2"; }
-          R=$(aws iam list-roles --max-items 1000 --query "Roles[].RoleName" --output text 2>&1 | tr '\t' ' ' | grep -o 'lupabr[^ ]*' | head -c 300)
-          emit "iam-roles" "${R:-none}"
-          C=$(aws cognito-idp list-user-pools --max-results 60 --query "UserPools[].Name" --output text 2>&1 | tr '\t' ' ' | head -c 200)
-          emit "cognito-pools" "${C:-none}"
-          A=$(aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[].DomainName" --output text 2>&1 | tr '\t' ' ' | head -c 300)
-          emit "acm-certs" "${A:-none}"
-          D=$(aws cloudfront list-distributions --query "DistributionList.Items[].Aliases.Items" --output text 2>&1 | tr '\t' ' ' | grep -o '[^ ]*magj[^ ]*\|[^ ]*lupabr[^ ]*' | sort -u | head -c 300)
-          emit "cloudfront-aliases" "${D:-none}"
-          G=$(aws apigatewayv2 get-apis --query "Items[].Name" --output text 2>&1 | tr '\t' ' ' | head -c 200)
-          emit "apigw-apis" "${G:-none}"
-          S=$(aws sns list-topics --query "Topics[].TopicArn" --output text 2>&1 | grep -o 'lupabr[^ ]*' | head -c 300)
-          emit "sns-topics" "${S:-none}"
-          echo probes done
-
-      - name: Terraform init, plan, apply (capture errors)
+      - name: Import surviving resources into state
         run: |
           terraform -chdir=infra/terraform init -input=false >/dev/null 2>&1
-          EC=0; terraform -chdir=infra/terraform plan -input=false -no-color > /tmp/plan.txt 2>&1 || EC=$?
-          echo "plan exit=$EC"
+          OUT=""
+          imp() {
+            if terraform -chdir=infra/terraform import -input=false -no-color "$1" "$2" >/tmp/imp.txt 2>&1; then
+              OUT="$OUT imported:$1"
+            else
+              OUT="$OUT skip:$1"
+            fi
+          }
+          imp module.api.aws_iam_role.lambda lupabr-prod-lambda
+          imp module.api.aws_iam_role.presignup lupabr-prod-presignup
+          imp module.api.aws_iam_role.trending lupabr-prod-trending
+          imp module.api.aws_iam_role.share lupabr-prod-share
+          imp module.api.aws_iam_role.waitlist lupabr-prod-waitlist
+          imp module.auth.aws_iam_role.cognito_sms lupabr-prod-cognito-sms
+          imp module.github_oidc_role.aws_iam_role.deploy lupabr-deploy
+          WA=$(aws sns list-topics --query "Topics[?contains(TopicArn,'lupabr-prod-waitlist-signups')].TopicArn | [0]" --output text 2>/dev/null)
+          [ "$WA" != "None" ] && [ -n "$WA" ] && imp module.api.aws_sns_topic.waitlist_signups "$WA"
+          CA=$(aws sns list-topics --query "Topics[?contains(TopicArn,'lupabr-prod-cost-alerts')].TopicArn | [0]" --output text 2>/dev/null)
+          [ "$CA" != "None" ] && [ -n "$CA" ] && imp module.cost.aws_sns_topic.cost_alerts "$CA"
+          APIID=$(aws apigatewayv2 get-apis --query "Items[?Name=='lupabr-prod-api'].Id | [0]" --output text 2>/dev/null)
+          [ "$APIID" != "None" ] && [ -n "$APIID" ] && imp module.api.aws_apigatewayv2_api.this "$APIID"
+          ACCT=$(aws sts get-caller-identity --query Account --output text)
+          for t in 100 500 1000; do
+            imp "module.cost.aws_budgets_budget.monthly[\"$t\"]" "$ACCT:lupabr-prod-monthly-$t"
+          done
+          for lg in ask conversations presignup trending share waitlist; do
+            imp "module.api.aws_cloudwatch_log_group.$lg" "/aws/lambda/lupabr-prod-$lg"
+          done
+          imp module.data.aws_dynamodb_table.main lupabr-prod
+          imp module.marketing.aws_s3_bucket.this "lupabr-marketing-$ACCT"
+          imp module.web_app.aws_s3_bucket.this "lupabr-web-app-$ACCT"
+          echo "::warning title=DIAG-imports::${OUT:0:850}"
+
+      - name: Terraform apply (capture errors)
+        run: |
           EC=0; terraform -chdir=infra/terraform apply -auto-approve -input=false -no-color > /tmp/apply.txt 2>&1 || EC=$?
           echo "apply exit=$EC"
           python3 - <<'PY'
           import re
-          def emit_errors(path, label):
-              try: txt = open(path, errors='ignore').read()
-              except FileNotFoundError: return
-              blocks = re.findall(r'Error:.*?(?=\n[╷│]|\nError:|\Z)', txt, re.S)
-              if not blocks:
-                  m = re.findall(r'Apply complete!.*', txt)
-                  msg = m[0] if m else ('tail: ' + ' '.join(txt[-1200:].split()))
-                  blocks = [msg]
-              for i, b in enumerate(blocks[:4]):
-                  msg = ' '.join(b.split())[:850]
-                  print(f"::error title=DIAG-{label}-error-{i+1}::{msg}")
-          emit_errors('/tmp/plan.txt', 'plan')
-          emit_errors('/tmp/apply.txt', 'apply')
+          txt = open('/tmp/apply.txt', errors='ignore').read()
+          blocks = re.findall(r'Error:.*?(?=\n[╷│]|\nError:|\Z)', txt, re.S)
+          if not blocks:
+              m = re.findall(r'Apply complete!.*', txt)
+              blocks = [m[0] if m else ('tail: ' + ' '.join(txt[-1200:].split()))]
+          for i, b in enumerate(blocks[:8]):
+              msg = ' '.join(b.split())[:850]
+              print(f"::error title=DIAG-apply-error-{i+1}::{msg}")
           PY
           echo done
