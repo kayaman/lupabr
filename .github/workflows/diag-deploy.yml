@@ -69,6 +69,13 @@ jobs:
           imp module.data.aws_dynamodb_table.main lupabr-prod
           imp module.marketing.aws_s3_bucket.this "lupabr-marketing-$ACCT"
           imp module.web_app.aws_s3_bucket.this "lupabr-web-app-$ACCT"
+          MOAC=$(aws cloudfront list-origin-access-controls --query "OriginAccessControls.Items[?Name=='lupabr-marketing-oac'].Id | [0]" --output text 2>/dev/null)
+          [ "$MOAC" != "None" ] && [ -n "$MOAC" ] && imp module.marketing.aws_cloudfront_origin_access_control.this "$MOAC"
+          WOAC=$(aws cloudfront list-origin-access-controls --query "OriginAccessControls.Items[?Name=='lupabr-web-app-oac'].Id | [0]" --output text 2>/dev/null)
+          [ "$WOAC" != "None" ] && [ -n "$WOAC" ] && imp module.web_app.aws_cloudfront_origin_access_control.this "$WOAC"
+          imp module.marketing.aws_cloudfront_function.security_headers "arn:aws:cloudfront::$ACCT:function/lupabr-marketing-security-headers"
+          imp module.web_app.aws_cloudfront_function.security_headers "arn:aws:cloudfront::$ACCT:function/lupabr-web-app-security-headers"
+          imp 'module.web_app.aws_cloudfront_function.spa_rewrite[0]' "arn:aws:cloudfront::$ACCT:function/lupabr-web-app-spa-rewrite"
           echo "::warning title=DIAG-imports::${OUT:0:850}"
 
       - name: Terraform apply (capture errors)
