@@ -1,0 +1,77 @@
+name: Diag deploy (one-shot)
+
+# Temporary diagnostics v2: deploy-backend apply keeps failing fast.
+# This captures terraform plan + apply Error blocks as annotations
+# (readable without repo-admin rights). Delete once deploy is green.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diag-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run -w backend build
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/lupabr-bootstrap-admin
+          aws-region: us-east-1
+
+      - name: Probe AWS state
+        run: |
+          emit() { echo "::warning title=DIAG-$1::$2"; }
+          R=$(aws iam list-roles --max-items 1000 --query "Roles[].RoleName" --output text 2>&1 | tr '\t' ' ' | grep -o 'lupabr[^ ]*' | head -c 300)
+          emit "iam-roles" "${R:-none}"
+          C=$(aws cognito-idp list-user-pools --max-results 60 --query "UserPools[].Name" --output text 2>&1 | tr '\t' ' ' | head -c 200)
+          emit "cognito-pools" "${C:-none}"
+          A=$(aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[].DomainName" --output text 2>&1 | tr '\t' ' ' | head -c 300)
+          emit "acm-certs" "${A:-none}"
+          D=$(aws cloudfront list-distributions --query "DistributionList.Items[].Aliases.Items" --output text 2>&1 | tr '\t' ' ' | grep -o '[^ ]*magj[^ ]*\|[^ ]*lupabr[^ ]*' | sort -u | head -c 300)
+          emit "cloudfront-aliases" "${D:-none}"
+          G=$(aws apigatewayv2 get-apis --query "Items[].Name" --output text 2>&1 | tr '\t' ' ' | head -c 200)
+          emit "apigw-apis" "${G:-none}"
+          S=$(aws sns list-topics --query "Topics[].TopicArn" --output text 2>&1 | grep -o 'lupabr[^ ]*' | head -c 300)
+          emit "sns-topics" "${S:-none}"
+          echo probes done
+
+      - name: Terraform init, plan, apply (capture errors)
+        run: |
+          terraform -chdir=infra/terraform init -input=false >/dev/null 2>&1
+          EC=0; terraform -chdir=infra/terraform plan -input=false -no-color > /tmp/plan.txt 2>&1 || EC=$?
+          echo "plan exit=$EC"
+          EC=0; terraform -chdir=infra/terraform apply -auto-approve -input=false -no-color > /tmp/apply.txt 2>&1 || EC=$?
+          echo "apply exit=$EC"
+          python3 - <<'PY'
+          import re
+          def emit_errors(path, label):
+              try: txt = open(path, errors='ignore').read()
+              except FileNotFoundError: return
+              blocks = re.findall(r'Error:.*?(?=\n[╷│]|\nError:|\Z)', txt, re.S)
+              if not blocks:
+                  m = re.findall(r'Apply complete!.*', txt)
+                  msg = m[0] if m else ('tail: ' + ' '.join(txt[-1200:].split()))
+                  blocks = [msg]
+              for i, b in enumerate(blocks[:4]):
+                  msg = ' '.join(b.split())[:850]
+                  print(f"::error title=DIAG-{label}-error-{i+1}::{msg}")
+          emit_errors('/tmp/plan.txt', 'plan')
+          emit_errors('/tmp/apply.txt', 'apply')
+          PY
+          echo done
