@@ -110,7 +110,9 @@ export function classifyError(e: unknown): ErrorCode {
   if (!(e instanceof Error)) return 'internal';
   const m = e.message;
   if (m.includes('rate limit') || m.includes('429')) return 'model_unavailable';
-  if (m.includes('Anthropic') && m.includes('overloaded')) return 'model_unavailable';
+  if (m.includes('overloaded') || m.includes('Too many requests')) return 'model_unavailable';
+  const status = (e as Error & { status?: number }).status;
+  if (status === 429 || status === 503 || status === 529) return 'model_unavailable';
   if (m.includes('Portal') || m.includes('portaldatransparencia')) return 'data_unavailable';
   if (m.startsWith('Hit MAX_TOOL_ROUNDS')) return 'model_unavailable';
   return 'internal';

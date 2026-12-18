@@ -127,10 +127,6 @@ resource "aws_acm_certificate_validation" "wildcard" {
 }
 
 # ---- Secrets (referenced from existing Secrets Manager entries) ----
-data "aws_secretsmanager_secret" "anthropic" {
-  name = "magj/anthropic-api-key"
-}
-
 data "aws_secretsmanager_secret" "portal" {
   name = "PORTAL_TRANSPARENCIA_TOKEN"
 }
@@ -180,11 +176,9 @@ module "api" {
   user_pool_client_id   = module.auth.user_pool_client_id
   ddb_table_name        = module.data.table_name
   ddb_table_arn         = module.data.table_arn
-  anthropic_secret_arn  = data.aws_secretsmanager_secret.anthropic.arn
-  anthropic_secret_name = data.aws_secretsmanager_secret.anthropic.name
   portal_secret_arn     = data.aws_secretsmanager_secret.portal.arn
   portal_secret_name    = data.aws_secretsmanager_secret.portal.name
-  claude_model          = var.claude_model
+  bedrock_model_id      = var.bedrock_model_id
   lambda_artifacts_path = var.lambda_artifacts_path
   admin_emails          = var.admin_emails
   waitlist_notify_email = var.waitlist_notify_email

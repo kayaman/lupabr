@@ -44,13 +44,20 @@ data "aws_iam_policy_document" "runtime" {
     ]
   }
   statement {
+    sid     = "BedrockInvoke"
+    actions = ["bedrock:InvokeModel"]
+    resources = [
+      "arn:aws:bedrock:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.bedrock_model_id}",
+      "arn:aws:bedrock:*::foundation-model/${trimprefix(var.bedrock_model_id, "us.")}",
+    ]
+  }
+  statement {
     sid     = "Secrets"
     actions = ["secretsmanager:GetSecretValue"]
     # NF PWA-5 phase 2: VAPID private key joins the secrets list only when
     # the operator has provisioned it. compact() drops empty strings so the
     # IAM policy doesn't grant access to an ARN that doesn't exist yet.
     resources = compact([
-      var.anthropic_secret_arn,
       var.portal_secret_arn,
       var.vapid_private_secret_arn,
     ])
@@ -111,11 +118,10 @@ data "archive_file" "waitlist" {
 
 locals {
   common_env = {
-    DDB_TABLE           = var.ddb_table_name
-    ANTHROPIC_SECRET_ID = var.anthropic_secret_name
-    PORTAL_SECRET_ID    = var.portal_secret_name
-    CORS_ORIGIN         = var.cors_origin
-    CLAUDE_MODEL        = var.claude_model
+    DDB_TABLE        = var.ddb_table_name
+    PORTAL_SECRET_ID = var.portal_secret_name
+    CORS_ORIGIN      = var.cors_origin
+    BEDROCK_MODEL_ID = var.bedrock_model_id
     # NF PWA-5: empty until a VAPID keypair is generated. Conversations
     # Lambda's GET /push/vapid-public-key returns 503 when this is empty,
     # which the frontend interprets as "feature disabled".

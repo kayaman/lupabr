@@ -8,11 +8,9 @@ variable "user_pool_id" { type = string }
 variable "user_pool_client_id" { type = string }
 variable "ddb_table_name" { type = string }
 variable "ddb_table_arn" { type = string }
-variable "anthropic_secret_arn" { type = string }
-variable "anthropic_secret_name" { type = string }
 variable "portal_secret_arn" { type = string }
 variable "portal_secret_name" { type = string }
-variable "claude_model" { type = string }
+variable "bedrock_model_id" { type = string }
 variable "lambda_artifacts_path" { type = string }
 
 # NF PWA-5: VAPID public key for the conversations Lambda. The matching

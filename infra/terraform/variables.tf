@@ -28,9 +28,9 @@ variable "github_repo" {
   default = "lupabr"
 }
 
-variable "claude_model" {
+variable "bedrock_model_id" {
   type    = string
-  default = "claude-sonnet-4-6"
+  default = "us.anthropic.claude-sonnet-4-6"
 }
 
 variable "lambda_artifacts_path" {

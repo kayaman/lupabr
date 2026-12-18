@@ -10,7 +10,7 @@ How Lupa turns a Portuguese question about federal spending into a sourced, stru
 client (POST /ask) ──► Lambda ask handler ──► runChat()
                                                  │
                                                  ▼
-                                       Claude messages.create
+                                       Bedrock messages.create
                                        (system + tools + history)
                                                  │
                               ┌──────────────────┴──────────────────┐

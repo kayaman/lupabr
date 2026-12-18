@@ -33,7 +33,8 @@ for (const h of handlers) {
     banner: {
       js: "import { createRequire as ___cr } from 'module'; const require = ___cr(import.meta.url);",
     },
-    external: ['@aws-sdk/*'],
+    // Bedrock needs the credential provider chain bundled with the ask handler.
+    external: h.name === 'ask' ? [] : ['@aws-sdk/*'],
   });
   console.log(`built ${h.name} → dist/${h.name}/index.mjs`);
 }

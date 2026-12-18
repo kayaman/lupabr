@@ -29,9 +29,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // canned response each scenario needs.
 const mockCreate = vi.fn();
 
-vi.mock('@anthropic-ai/sdk', () => {
+vi.mock('@anthropic-ai/bedrock-sdk', () => {
   return {
-    default: class FakeAnthropic {
+    AnthropicBedrock: class FakeAnthropic {
       messages = { create: mockCreate };
     },
   };
@@ -184,7 +184,6 @@ describe('NF-C-2 golden: runChat carries multi-turn history + fences the follow-
       mockCreate.mockResolvedValueOnce(cannedFinalize(SAMPLE_FINAL));
 
       const result = await runChat({
-        apiKey: 'sk-test',
         history: sc.history,
         question: sc.question,
       });

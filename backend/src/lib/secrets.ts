@@ -50,17 +50,8 @@ export function invalidateSecretsCache(secretId?: string): void {
   else cache.clear();
 }
 
-export async function getApiKeys(): Promise<{
-  anthropicApiKey: string;
-  portalApiKey: string;
-}> {
-  const anthropicId = process.env.ANTHROPIC_SECRET_ID ?? 'magj/anthropic-api-key';
-  const portalId = process.env.PORTAL_SECRET_ID ?? 'PORTAL_TRANSPARENCIA_TOKEN';
-  const [anthropicApiKey, portalApiKey] = await Promise.all([
-    getSecretString(anthropicId),
-    getSecretString(portalId),
-  ]);
-  return { anthropicApiKey, portalApiKey };
+export async function getPortalApiKey(): Promise<string> {
+  return getSecretString(process.env.PORTAL_SECRET_ID ?? 'PORTAL_TRANSPARENCIA_TOKEN');
 }
 
 /**

@@ -28,7 +28,7 @@ Both are derived from the data we hold (chat history, conversation metadata, fee
 | Primary on-call | Marco Antonio Gonzalez Junior | m@rco.sh |
 | Backup on-call | (open) | — |
 | AWS Enterprise Support | n/a (Developer plan) | open ticket via console |
-| Anthropic API support | per dashboard | https://console.anthropic.com |
+| Bedrock support | AWS Support | AWS console |
 | Domain (magj.dev / lupabr.magj.dev) | GoDaddy registrar; Route 53 zone `magj.dev` (same account) | password manager → "magj.dev registrar" |
 
 ## Per-component restore
@@ -72,10 +72,10 @@ Both are derived from the data we hold (chat history, conversation metadata, fee
 ### Secrets Manager — runtime API tokens
 
 - **Backups available**: AWS Secrets Manager has built-in versioning (default 24h recovery on delete).
-- **Source of truth**: the team's password manager. Both secrets (`magj/anthropic-api-key`, `PORTAL_TRANSPARENCIA_TOKEN`) MUST be stored there.
+- **Source of truth**: the team's password manager for `PORTAL_TRANSPARENCIA_TOKEN`. Bedrock uses the Lambda IAM role and requires no Anthropic API key.
 - **Restore**:
   1. AWS console → Secrets Manager → recover deleted secret (within recovery window) **or** re-create from the password manager.
-  2. Lambdas pick up the new value via the cached read in `backend/src/lib/secrets.ts` after the cache TTL (currently 5 min); for an emergency, force a Lambda config update to invalidate.
+  2. Lambdas pick up the new value via the cached read in `backend/src/lib/secrets.ts` after the cache TTL (default 1 hour); for an emergency, force a Lambda config update to invalidate.
 
 ### IAM roles + GitHub OIDC
 
@@ -101,7 +101,6 @@ This is the worst-case scenario. Verified target: complete in **<4 hours**.
    terraform apply -var 'github_owner=kayaman' -var 'github_repo=lupabr'
    ```
 4. **Re-create runtime secrets** in Secrets Manager from the password manager:
-   - `magj/anthropic-api-key`
    - `PORTAL_TRANSPARENCIA_TOKEN`
 5. **Apply the main stack** —
    ```bash

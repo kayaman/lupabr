@@ -22,7 +22,7 @@ import { Logger } from '../lib/log';
 import { configurePortal } from '../lib/portal';
 import { sendPushToUser } from '../lib/push';
 import { QuotaExceededError, dailyLimitFor, incrementUserQuota } from '../lib/quota';
-import { getApiKeys } from '../lib/secrets';
+import { getPortalApiKey } from '../lib/secrets';
 import { isUlid } from '../lib/validate';
 
 type AskResponse = {
@@ -60,7 +60,7 @@ function err(
 let bootstrapped = false;
 async function bootstrap() {
   if (bootstrapped) return;
-  const { portalApiKey } = await getApiKeys();
+  const portalApiKey = await getPortalApiKey();
   configurePortal(portalApiKey);
   bootstrapped = true;
 }
@@ -116,7 +116,7 @@ export const handler = async (
   }
 
   // III-6: optional idempotency key. If provided, retries return the original
-  // result instead of double-charging Anthropic / double-counting the quota.
+  // result instead of double-charging Bedrock / double-counting the quota.
   const idemKey = event.headers?.['idempotency-key'] ?? event.headers?.['Idempotency-Key'];
   if (idemKey !== undefined && !isValidIdempotencyKey(idemKey)) return err('validation');
   if (idemKey) {
@@ -151,7 +151,6 @@ export const handler = async (
   }
 
   await bootstrap();
-  const { anthropicApiKey } = await getApiKeys();
 
   let conversation =
     conversationIdIn !== undefined ? await getConversation(sub, conversationIdIn) : null;
@@ -175,7 +174,7 @@ export const handler = async (
 
   let result: Awaited<ReturnType<typeof runChat>>;
   try {
-    result = await runChat({ apiKey: anthropicApiKey, history, question, logger: convoLog });
+    result = await runChat({ history, question, logger: convoLog });
   } catch (e) {
     convoLog.error('runChat failed', {
       conversationId: conversation.conversationId,
@@ -266,11 +265,9 @@ async function handleSimplify(
   }
 
   await bootstrap();
-  const { anthropicApiKey } = await getApiKeys();
 
   try {
     const result = await runSimplify({
-      apiKey: anthropicApiKey,
       original: {
         // biome-ignore lint/suspicious/noExplicitAny: payload re-validated by Zod inside runSimplify
         blocks: body.blocks as any,
