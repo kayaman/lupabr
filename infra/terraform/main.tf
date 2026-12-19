@@ -263,6 +263,30 @@ resource "aws_iam_role_policy" "presignup_link" {
   policy = data.aws_iam_policy_document.presignup_link.json
 }
 
+# Google sign-in: the auth module reads the Google client secret at plan
+# time, and PR plans run as lupabr-tf-plan (ReadOnlyAccess, which excludes
+# GetSecretValue). Grant that role this one secret. It already reads the
+# state, where Cognito's provider_details keep the secret anyway, so this
+# widens nothing. The role belongs to infra/bootstrap; only this inline
+# policy is managed here.
+data "aws_secretsmanager_secret" "google" {
+  name = var.google_client_secret_name
+}
+
+data "aws_iam_policy_document" "tf_plan_google_secret" {
+  statement {
+    sid       = "ReadGoogleClientSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [data.aws_secretsmanager_secret.google.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "tf_plan_google_secret" {
+  name   = "read-google-client-secret"
+  role   = "lupabr-tf-plan"
+  policy = data.aws_iam_policy_document.tf_plan_google_secret.json
+}
+
 # ---- IX-1: AWS Budgets cost alerts ----
 module "cost" {
   source    = "./modules/cost"
