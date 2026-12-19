@@ -99,6 +99,7 @@ export async function incrementUserQuota(
  * Best-effort: failures are swallowed — a lost refund is cheaper than a 500.
  */
 export async function refundUserQuota(userSub: string): Promise<void> {
+  if (isQuotaExempt(userSub)) return;
   try {
     await ddb.send(
       new UpdateCommand({
@@ -122,4 +123,23 @@ export async function refundUserQuota(userSub: string): Promise<void> {
 export function dailyLimitFor(_userSub: string): number {
   const fromEnv = Number.parseInt(process.env.ASK_DAILY_LIMIT ?? '5', 10);
   return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : 5;
+}
+
+/**
+ * Cognito `sub`s with no daily limit (the owner). Matched on `sub`, not email:
+ * the sub is immutable, so the exemption can't be claimed by changing an
+ * account's email. Comma-separated in QUOTA_EXEMPT_SUBS.
+ */
+export function isQuotaExempt(userSub: string): boolean {
+  return (process.env.QUOTA_EXEMPT_SUBS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .includes(userSub);
+}
+
+/** Charge one question against today's quota, unless the user is exempt. */
+export async function chargeQuota(userSub: string): Promise<void> {
+  if (isQuotaExempt(userSub)) return;
+  await incrementUserQuota(userSub, dailyLimitFor(userSub));
 }

@@ -181,6 +181,7 @@ module "api" {
   bedrock_model_id      = var.bedrock_model_id
   lambda_artifacts_path = var.lambda_artifacts_path
   admin_emails          = var.admin_emails
+  quota_exempt_subs     = var.quota_exempt_subs
   waitlist_notify_email = var.waitlist_notify_email
 }
 

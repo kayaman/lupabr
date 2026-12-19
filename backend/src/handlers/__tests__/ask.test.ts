@@ -33,8 +33,7 @@ vi.mock('../../lib/quota', () => ({
   QuotaExceededError: class QuotaExceededError extends Error {
     retryAfterSeconds = 60;
   },
-  dailyLimitFor: () => 5,
-  incrementUserQuota: m.incrementQuota,
+  chargeQuota: m.incrementQuota,
   refundUserQuota: m.refundQuota,
 }));
 vi.mock('../../lib/claude', () => ({

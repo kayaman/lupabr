@@ -155,6 +155,8 @@ locals {
     APP_ORIGIN = var.app_origin
     # Admin-only beta: ask/handler checks JWT email claim against this list.
     ADMIN_EMAILS = var.admin_emails
+    # Cognito subs with no daily /ask limit (see lib/quota.ts).
+    QUOTA_EXEMPT_SUBS = var.quota_exempt_subs
   }
 }
 

@@ -25,12 +25,7 @@ import {
 } from '../lib/idempotency';
 import { Logger } from '../lib/log';
 import { sendPushToUser } from '../lib/push';
-import {
-  QuotaExceededError,
-  dailyLimitFor,
-  incrementUserQuota,
-  refundUserQuota,
-} from '../lib/quota';
+import { QuotaExceededError, chargeQuota, refundUserQuota } from '../lib/quota';
 import { isUlid } from '../lib/validate';
 
 type AskResponse = {
@@ -162,7 +157,7 @@ export const handler = async (
 
   // III-1: per-user daily quota. Atomic, fails closed on over-limit.
   try {
-    await incrementUserQuota(sub, dailyLimitFor(sub));
+    await chargeQuota(sub);
   } catch (e) {
     await releaseIdempotency(key, sub);
     if (e instanceof QuotaExceededError) {
@@ -357,7 +352,7 @@ async function handleSimplify(
 
   // III-1: same per-user daily quota as /ask.
   try {
-    await incrementUserQuota(sub, dailyLimitFor(sub));
+    await chargeQuota(sub);
   } catch (e) {
     if (e instanceof QuotaExceededError) {
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
