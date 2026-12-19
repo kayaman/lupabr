@@ -85,7 +85,34 @@ export async function ask(req: AskRequest): Promise<AskResponse> {
     body: JSON.stringify(req),
     headers: { 'Idempotency-Key': idempotencyKey },
   });
-  return (await res.json()) as AskResponse;
+  // 200: answered from the idempotency cache. 202: the answer runs as a
+  // background job (it can outlast API Gateway's 30s limit), so poll it.
+  if (res.status !== 202) return (await res.json()) as AskResponse;
+  return await pollAskJob(idempotencyKey);
+}
+
+/** Give up a little after the server's own job deadline (150s). */
+const ASK_POLL_DEADLINE_MS = 170_000;
+
+type AskJobBody = AskResponse | { status: 'pending' } | { status: 'failed'; message?: string };
+
+async function pollAskJob(jobId: string): Promise<AskResponse> {
+  const deadline = Date.now() + ASK_POLL_DEADLINE_MS;
+  // Most answers land in 5-25s: poll quickly at first, then back off.
+  let delay = 1_000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, delay));
+    delay = Math.min(delay * 1.5, 4_000);
+    const res = await authedFetch(`/ask/${encodeURIComponent(jobId)}`);
+    if (res.status === 202) continue;
+    const body = (await res.json()) as AskJobBody;
+    if ('status' in body && body.status === 'failed') {
+      throw new Error(body.message || 'Não foi possível concluir a resposta.');
+    }
+    if ('status' in body && body.status === 'pending') continue;
+    return body as AskResponse;
+  }
+  throw new Error('A resposta está demorando mais que o esperado. Tente novamente em instantes.');
 }
 
 export async function listConversations(): Promise<ConversationListItem[]> {

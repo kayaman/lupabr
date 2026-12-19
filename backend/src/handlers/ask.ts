@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
@@ -13,9 +15,12 @@ import {
 } from '../lib/ddb';
 import { type ErrorCode, classifyError, userFacingError } from '../lib/errors';
 import {
+  type JobState,
   claimIdempotency,
   completeIdempotency,
+  failIdempotency,
   isValidIdempotencyKey,
+  readJob,
   releaseIdempotency,
 } from '../lib/idempotency';
 import { Logger } from '../lib/log';
@@ -60,14 +65,40 @@ function err(
   };
 }
 
-export const handler = async (
-  event: APIGatewayProxyEventV2WithJWTAuthorizer,
-): Promise<APIGatewayProxyStructuredResultV2> => {
-  const startedAt = Date.now();
-  const requestId = event.requestContext.requestId;
-  const log = new Logger({ requestId, route: 'POST /ask' });
+/**
+ * Payload of the async self-invocation that runs the job. API Gateway can't
+ * hold a request past 30s, but a multi-tool answer can take longer, so
+ * POST /ask returns 202 and this invocation (90s timeout) does the work.
+ */
+type AskJobEvent = {
+  kind: 'ask-job';
+  key: string;
+  sub: string;
+  question: string;
+  conversationIdIn?: string;
+  requestId: string;
+};
 
-  if (event.requestContext.http.method === 'OPTIONS') {
+function isAskJob(e: unknown): e is AskJobEvent {
+  return typeof e === 'object' && e !== null && (e as { kind?: unknown }).kind === 'ask-job';
+}
+
+const lambda = new LambdaClient({});
+
+export const handler = async (
+  event: APIGatewayProxyEventV2WithJWTAuthorizer | AskJobEvent,
+): Promise<APIGatewayProxyStructuredResultV2 | undefined> => {
+  if (isAskJob(event)) {
+    await runAskJob(event);
+    return undefined;
+  }
+
+  const requestId = event.requestContext.requestId;
+  const method = event.requestContext.http.method;
+  const path = event.requestContext.http.path ?? event.rawPath ?? '';
+  const log = new Logger({ requestId, route: `${method} /ask` });
+
+  if (method === 'OPTIONS') {
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
@@ -87,9 +118,15 @@ export const handler = async (
   // NF-C-3: /ask/simplify path — re-prompts Claude to rewrite an existing
   // answer in plain language. Different body shape than /ask, so dispatch
   // before validating the question.
-  const path = event.requestContext.http.path ?? event.rawPath ?? '';
   if (path.endsWith('/simplify')) {
     return await handleSimplify(event, sub, requestLog);
+  }
+
+  // GET /ask/{key}: poll the job started by POST /ask.
+  if (method === 'GET') {
+    const key = event.pathParameters?.key;
+    if (!isValidIdempotencyKey(key)) return err('validation');
+    return jobResponse(await readJob<AskResponse>(key, sub), key);
   }
 
   let body: { conversationId?: string; question?: string };
@@ -110,71 +147,120 @@ export const handler = async (
     return err('validation');
   }
 
-  // III-6: optional idempotency key. If provided, retries return the original
-  // result instead of double-charging Bedrock / double-counting the quota.
-  const idemKey = event.headers?.['idempotency-key'] ?? event.headers?.['Idempotency-Key'];
-  if (idemKey !== undefined && !isValidIdempotencyKey(idemKey)) return err('validation');
-  if (idemKey) {
-    const claim = await claimIdempotency<AskResponse>(idemKey, sub);
-    if (claim.status === 'cached') {
-      requestLog.info('idempotency hit', { hasResult: true });
-      return ok(claim.result);
-    }
-    if (claim.status === 'in_flight') {
-      return {
-        statusCode: 425, // Too Early
-        headers: { ...corsHeaders, 'Retry-After': '5' },
-        body: JSON.stringify({
-          code: 'in_flight',
-          message: 'Pedido idêntico em processamento. Tente novamente em instantes.',
-        }),
-      };
-    }
+  // III-6: the idempotency key is also the job id. Clients should send one so
+  // a retry returns the original job; if they don't, mint one.
+  const sentKey = event.headers?.['idempotency-key'] ?? event.headers?.['Idempotency-Key'];
+  if (sentKey !== undefined && !isValidIdempotencyKey(sentKey)) return err('validation');
+  const key = sentKey ?? randomUUID();
+
+  const claim = await claimIdempotency<AskResponse>(key, sub);
+  if (claim.status === 'cached') {
+    requestLog.info('idempotency hit', { hasResult: true });
+    return ok(claim.result);
   }
+  if (claim.status === 'in_flight') return accepted(key);
 
   // III-1: per-user daily quota. Atomic, fails closed on over-limit.
   try {
     await incrementUserQuota(sub, dailyLimitFor(sub));
   } catch (e) {
+    await releaseIdempotency(key, sub);
     if (e instanceof QuotaExceededError) {
-      if (idemKey) await releaseIdempotency(idemKey, sub);
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
     }
     requestLog.error('quota increment failed', { error: e });
-    if (idemKey) await releaseIdempotency(idemKey, sub);
     return err('internal');
   }
 
-  // From here on the user has been charged and the idempotency key claimed.
-  // Any failure must give both back, otherwise the user loses a question and
-  // can't retry with the same key.
+  // Charged and claimed: start the job. If it can't start, give both back.
+  const job: AskJobEvent = {
+    kind: 'ask-job',
+    key,
+    sub,
+    question,
+    requestId,
+    ...(conversationIdIn ? { conversationIdIn } : {}),
+  };
   try {
-    return await answerQuestion({
-      sub,
-      question,
-      conversationIdIn,
-      idemKey,
-      requestLog,
+    await lambda.send(
+      new InvokeCommand({
+        FunctionName: process.env.AWS_LAMBDA_FUNCTION_NAME,
+        InvocationType: 'Event',
+        Payload: new TextEncoder().encode(JSON.stringify(job)),
+      }),
+    );
+  } catch (e) {
+    requestLog.error('ask job invoke failed', { error: e });
+    await releaseIdempotency(key, sub).catch(() => {});
+    await refundUserQuota(sub);
+    return err('internal');
+  }
+  requestLog.info('ask job started', { key });
+  return accepted(key);
+};
+
+function accepted(key: string): APIGatewayProxyStructuredResultV2 {
+  return {
+    statusCode: 202,
+    headers: { ...corsHeaders, 'Retry-After': '2' },
+    body: JSON.stringify({ jobId: key, status: 'pending' }),
+  };
+}
+
+function jobResponse(state: JobState<AskResponse>, key: string): APIGatewayProxyStructuredResultV2 {
+  switch (state.status) {
+    case 'done':
+      return ok(state.result);
+    case 'pending':
+      return accepted(key);
+    case 'not_found':
+      return err('not_found');
+    case 'failed': {
+      const e = userFacingError(state.errorCode as ErrorCode);
+      return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ jobId: key, status: 'failed', ...e.body }),
+      };
+    }
+  }
+}
+
+/**
+ * The async half of /ask. Every outcome is written to the job row; nothing
+ * is thrown, because Lambda would retry a failed async invocation.
+ */
+async function runAskJob(job: AskJobEvent): Promise<void> {
+  const startedAt = Date.now();
+  const log = new Logger({ requestId: job.requestId, route: 'ask-job' }).with({ sub: job.sub });
+  try {
+    await answerQuestion({
+      sub: job.sub,
+      question: job.question,
+      conversationIdIn: job.conversationIdIn,
+      requestLog: log,
       startedAt,
+      onAnswer: (r) => completeIdempotency(job.key, r),
     });
   } catch (e) {
-    requestLog.error('ask failed', { error: e });
-    if (idemKey) await releaseIdempotency(idemKey, sub).catch(() => {});
-    await refundUserQuota(sub);
-    return err(classifyError(e));
+    const code = classifyError(e);
+    log.error('ask job failed', { code, error: e });
+    await failIdempotency(job.key, code).catch((f) =>
+      log.error('failed to record job failure', { error: f }),
+    );
+    await refundUserQuota(job.sub);
   }
-};
+}
 
 async function answerQuestion(args: {
   sub: string;
   question: string;
   conversationIdIn: string | undefined;
-  idemKey: string | undefined;
   requestLog: Logger;
   startedAt: number;
-}): Promise<APIGatewayProxyStructuredResultV2> {
-  const { sub, question, conversationIdIn, idemKey, requestLog, startedAt } = args;
-
+  onAnswer: (r: AskResponse) => Promise<void>;
+}): Promise<AskResponse> {
+  const { sub, question, conversationIdIn, requestLog, startedAt } = args;
   let conversation =
     conversationIdIn !== undefined ? await getConversation(sub, conversationIdIn) : null;
 
@@ -216,15 +302,15 @@ async function answerQuestion(args: {
     ...(result.answer.lede ? { lede: result.answer.lede } : {}),
   };
 
-  // III-6: cache the response for retries within the TTL window.
-  if (idemKey) await completeIdempotency(idemKey, responseBody);
+  // Publish the result to pollers (and to retries within the TTL window)
+  // before the slower push fan-out.
+  await args.onAnswer(responseBody);
 
   convoLog.info('ask complete', {
     conversationId: conversation.conversationId,
     latencyMs: Date.now() - startedAt,
     blocks: result.answer.blocks.length,
     sources: result.answer.sources.length,
-    idempotent: Boolean(idemKey),
   });
 
   // NF PWA-5 phase 2: push fan-out to the user's subscribed devices.
@@ -244,7 +330,7 @@ async function answerQuestion(args: {
     convoLog,
   );
 
-  return ok(responseBody);
+  return responseBody;
 }
 
 // NF-C-3: /ask/simplify — rewrite an existing answer in plain language.

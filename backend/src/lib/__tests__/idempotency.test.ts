@@ -13,7 +13,13 @@ const { store, send } = vi.hoisted(() => {
     switch (cmd.kind) {
       case 'Put': {
         const k = keyOf(input.Item);
-        if (store.has(k)) throw conditionFailed();
+        const cur = store.get(k);
+        const v = input.ExpressionAttributeValues;
+        const reclaimable =
+          cur?.userSub === v[':sub'] &&
+          (cur?.status === 'FAILED' ||
+            (cur?.status === 'PENDING' && (cur.createdAtEpoch as number) < v[':stale']));
+        if (cur && !reclaimable) throw conditionFailed();
         store.set(k, { ...input.Item });
         return {};
       }
@@ -21,8 +27,16 @@ const { store, send } = vi.hoisted(() => {
         return { Item: store.get(keyOf(input.Key)) };
       case 'Update': {
         const item = store.get(keyOf(input.Key)) ?? {};
-        item.status = input.ExpressionAttributeValues[':done'];
-        item.result = input.ExpressionAttributeValues[':result'];
+        const v = input.ExpressionAttributeValues;
+        if (v[':failed']) {
+          if (item.status !== v[':pending']) throw conditionFailed();
+          item.status = 'FAILED';
+          item.errorCode = v[':code'];
+          store.set(keyOf(input.Key), item);
+          return {};
+        }
+        item.status = v[':done'];
+        item.result = v[':result'];
         store.set(keyOf(input.Key), item);
         return {};
       }
@@ -57,7 +71,14 @@ vi.mock('@aws-sdk/lib-dynamodb', () => {
 });
 vi.mock('@aws-sdk/client-dynamodb', () => ({ DynamoDBClient: class {} }));
 
-import { claimIdempotency, completeIdempotency, releaseIdempotency } from '../idempotency';
+import {
+  JOB_STALE_SECONDS,
+  claimIdempotency,
+  completeIdempotency,
+  failIdempotency,
+  readJob,
+  releaseIdempotency,
+} from '../idempotency';
 
 const KEY = 'abcdefghijklmnop1234';
 
@@ -97,5 +118,31 @@ describe('idempotency state machine', () => {
     await claimIdempotency(KEY, 'u1');
     await releaseIdempotency(KEY, 'u2');
     expect((await claimIdempotency(KEY, 'u1')).status).toBe('in_flight');
+  });
+});
+
+describe('async job states', () => {
+  it('pending → done is visible to the owner only', async () => {
+    await claimIdempotency(KEY, 'u1');
+    expect(await readJob(KEY, 'u1')).toEqual({ status: 'pending' });
+    await completeIdempotency(KEY, { ok: 1 });
+    expect(await readJob(KEY, 'u1')).toEqual({ status: 'done', result: { ok: 1 } });
+    expect(await readJob(KEY, 'u2')).toEqual({ status: 'not_found' });
+  });
+
+  it('a failed job reports its code and can be claimed again by the owner', async () => {
+    await claimIdempotency(KEY, 'u1');
+    await failIdempotency(KEY, 'data_unavailable');
+    expect(await readJob(KEY, 'u1')).toEqual({ status: 'failed', errorCode: 'data_unavailable' });
+    expect((await claimIdempotency(KEY, 'u2')).status).toBe('in_flight');
+    expect((await claimIdempotency(KEY, 'u1')).status).toBe('fresh');
+  });
+
+  it('a job that died without reporting reads as failed and is reclaimable', async () => {
+    await claimIdempotency(KEY, 'u1');
+    const row = [...store.values()][0] as { createdAtEpoch: number };
+    row.createdAtEpoch -= JOB_STALE_SECONDS + 1;
+    expect((await readJob(KEY, 'u1')).status).toBe('failed');
+    expect((await claimIdempotency(KEY, 'u1')).status).toBe('fresh');
   });
 });

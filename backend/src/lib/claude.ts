@@ -308,24 +308,27 @@ export async function runChat(args: {
 
     messages.push({ role: 'assistant', content: res.content });
 
-    const toolResults: Anthropic.ToolResultBlockParam[] = [];
-    for (const t of toolUses) {
-      try {
-        const out = await dispatchTool(t.name, t.input as Record<string, unknown>);
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: t.id,
-          content: JSON.stringify(out).slice(0, 60_000),
-        });
-      } catch (err) {
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: t.id,
-          is_error: true,
-          content: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
+    // Tools requested in the same round are independent (e.g. CEIS + CNEP
+    // for one CNPJ), so run them concurrently. Results keep request order.
+    const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
+      toolUses.map(async (t): Promise<Anthropic.ToolResultBlockParam> => {
+        try {
+          const out = await dispatchTool(t.name, t.input as Record<string, unknown>);
+          return {
+            type: 'tool_result',
+            tool_use_id: t.id,
+            content: JSON.stringify(out).slice(0, 60_000),
+          };
+        } catch (err) {
+          return {
+            type: 'tool_result',
+            tool_use_id: t.id,
+            is_error: true,
+            content: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }),
+    );
     messages.push({ role: 'user', content: toolResults });
   }
 
