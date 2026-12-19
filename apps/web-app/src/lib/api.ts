@@ -37,6 +37,13 @@ export type AskRequest = {
   question: string;
 };
 
+/**
+ * Today's token budget. `used`/`limit` are weighted token units (input +
+ * 4x output); `limit` is null for accounts with no limit. Resets at midnight
+ * BRT (`resetsAt`, ISO).
+ */
+export type UsageSnapshot = { used: number; limit: number | null; resetsAt: string };
+
 export type AskResponse = {
   conversationId: string;
   blocks: AnswerBlock[];
@@ -45,6 +52,8 @@ export type AskResponse = {
   followUps?: string[];
   // NF-A-3
   lede?: string;
+  /** Budget right after this answer. */
+  usage?: UsageSnapshot;
 };
 
 export type ConversationListItem = {
@@ -116,6 +125,11 @@ async function pollAskJob(jobId: string): Promise<AskResponse> {
     return body as AskResponse;
   }
   throw new Error('A resposta está demorando mais que o esperado. Tente novamente em instantes.');
+}
+
+export async function getUsage(): Promise<UsageSnapshot> {
+  const res = await authedFetch('/usage');
+  return (await res.json()) as UsageSnapshot;
 }
 
 export async function listConversations(): Promise<ConversationListItem[]> {
@@ -215,6 +229,7 @@ export type SimplifyResponse = {
   sources: Source[];
   followUps?: string[];
   lede?: string;
+  usage?: UsageSnapshot;
 };
 
 export async function simplifyAnswer(input: {

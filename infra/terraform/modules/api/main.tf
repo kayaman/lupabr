@@ -157,6 +157,8 @@ locals {
     ADMIN_EMAILS = var.admin_emails
     # Cognito subs with no daily /ask limit (see lib/quota.ts).
     QUOTA_EXEMPT_SUBS = var.quota_exempt_subs
+    # Daily per-user budget in weighted token units (lib/quota.ts).
+    DAILY_UNIT_LIMIT = tostring(var.daily_unit_limit)
   }
 }
 
@@ -601,6 +603,16 @@ resource "aws_apigatewayv2_route" "ask" {
 resource "aws_apigatewayv2_route" "ask_job" {
   api_id             = aws_apigatewayv2_api.this.id
   route_key          = "GET /ask/{key}"
+  target             = "integrations/${aws_apigatewayv2_integration.ask.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+# Today's token budget for the usage meter. Served by the ask Lambda,
+# which owns the budget logic.
+resource "aws_apigatewayv2_route" "usage" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET /usage"
   target             = "integrations/${aws_apigatewayv2_integration.ask.id}"
   authorization_type = "JWT"
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id

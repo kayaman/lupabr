@@ -25,7 +25,13 @@ import {
 } from '../lib/idempotency';
 import { Logger } from '../lib/log';
 import { sendPushToUser } from '../lib/push';
-import { QuotaExceededError, chargeQuota, refundUserQuota } from '../lib/quota';
+import {
+  QuotaExceededError,
+  type UsageSnapshot,
+  assertWithinBudget,
+  getUsage,
+  recordUsage,
+} from '../lib/quota';
 import { isUlid } from '../lib/validate';
 
 type AskResponse = {
@@ -35,6 +41,8 @@ type AskResponse = {
   asOf: string;
   followUps?: string[];
   lede?: string;
+  /** The user's daily budget right after this answer (for the usage meter). */
+  usage?: UsageSnapshot;
 };
 
 const corsHeaders = {
@@ -117,6 +125,11 @@ export const handler = async (
     return await handleSimplify(event, sub, requestLog);
   }
 
+  // GET /usage: today's budget, for the usage meter.
+  if (method === 'GET' && path.endsWith('/usage')) {
+    return ok(await getUsage(sub));
+  }
+
   // GET /ask/{key}: poll the job started by POST /ask.
   if (method === 'GET') {
     const key = event.pathParameters?.key;
@@ -155,19 +168,20 @@ export const handler = async (
   }
   if (claim.status === 'in_flight') return accepted(key);
 
-  // III-1: per-user daily quota. Atomic, fails closed on over-limit.
+  // III-1: per-user daily token budget. Checked up front; the job records
+  // what the answer actually cost once it finishes.
   try {
-    await chargeQuota(sub);
+    await assertWithinBudget(sub);
   } catch (e) {
     await releaseIdempotency(key, sub);
     if (e instanceof QuotaExceededError) {
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
     }
-    requestLog.error('quota increment failed', { error: e });
+    requestLog.error('budget check failed', { error: e });
     return err('internal');
   }
 
-  // Charged and claimed: start the job. If it can't start, give both back.
+  // Claimed: start the job. If it can't start, release the key.
   const job: AskJobEvent = {
     kind: 'ask-job',
     key,
@@ -187,7 +201,6 @@ export const handler = async (
   } catch (e) {
     requestLog.error('ask job invoke failed', { error: e });
     await releaseIdempotency(key, sub).catch(() => {});
-    await refundUserQuota(sub);
     return err('internal');
   }
   requestLog.info('ask job started', { key });
@@ -243,7 +256,6 @@ async function runAskJob(job: AskJobEvent): Promise<void> {
     await failIdempotency(job.key, code).catch((f) =>
       log.error('failed to record job failure', { error: f }),
     );
-    await refundUserQuota(job.sub);
   }
 }
 
@@ -287,6 +299,7 @@ async function answerQuestion(args: {
   await touchConversation(sub, conversation.conversationId);
 
   const asOf = new Intl.DateTimeFormat('pt-BR').format(new Date());
+  const usage = await recordUsage(sub, result.usage);
 
   const responseBody: AskResponse = {
     conversationId: conversation.conversationId,
@@ -295,6 +308,7 @@ async function answerQuestion(args: {
     asOf,
     followUps: result.followUps,
     ...(result.answer.lede ? { lede: result.answer.lede } : {}),
+    usage,
   };
 
   // Publish the result to pollers (and to retries within the TTL window)
@@ -350,14 +364,14 @@ async function handleSimplify(
     return err('validation');
   }
 
-  // III-1: same per-user daily quota as /ask.
+  // III-1: same per-user daily token budget as /ask.
   try {
-    await chargeQuota(sub);
+    await assertWithinBudget(sub);
   } catch (e) {
     if (e instanceof QuotaExceededError) {
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
     }
-    log.error('quota increment failed (simplify)', { error: e });
+    log.error('budget check failed (simplify)', { error: e });
     return err('internal');
   }
 
@@ -373,16 +387,17 @@ async function handleSimplify(
       },
       logger: log,
     });
+    const usage = await recordUsage(sub, result.usage);
     log.info('simplify ok', { blocks: result.answer.blocks.length });
     return ok({
       blocks: result.answer.blocks,
       sources: result.answer.sources,
       followUps: result.followUps,
       ...(result.answer.lede ? { lede: result.answer.lede } : {}),
+      usage,
     });
   } catch (e) {
     log.error('simplify failed', { code: classifyError(e), error: e });
-    await refundUserQuota(sub);
     return err('internal');
   }
 }

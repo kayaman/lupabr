@@ -65,6 +65,11 @@ variable "admin_emails" {
   default = "m@rco.sh"
 }
 
+variable "daily_unit_limit" {
+  type    = number
+  default = 300000
+}
+
 variable "quota_exempt_subs" {
   type    = string
   default = ""

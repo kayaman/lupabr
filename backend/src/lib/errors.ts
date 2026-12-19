@@ -44,7 +44,7 @@ const CATALOG: Catalog = {
   quota: {
     httpStatus: 429,
     message:
-      'Você atingiu o limite diário de perguntas. Volte amanhã ou entre em contato para acesso ampliado.',
+      'Você usou todo o seu limite de uso de hoje. Ele renova à meia-noite (horário de Brasília). Para acesso ampliado, entre em contato.',
   },
   method_not_allowed: {
     httpStatus: 405,

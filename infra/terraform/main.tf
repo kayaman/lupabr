@@ -182,6 +182,7 @@ module "api" {
   lambda_artifacts_path = var.lambda_artifacts_path
   admin_emails          = var.admin_emails
   quota_exempt_subs     = var.quota_exempt_subs
+  daily_unit_limit      = var.daily_unit_limit
   waitlist_notify_email = var.waitlist_notify_email
 }
 
