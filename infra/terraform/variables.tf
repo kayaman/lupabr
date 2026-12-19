@@ -57,6 +57,14 @@ variable "admin_emails" {
   default     = "m@rco.sh"
 }
 
+# Cognito subs with no daily /ask limit. Matched on sub (immutable), not
+# email. 44b83498-... is the owner account (m@rco.sh).
+variable "quota_exempt_subs" {
+  type        = string
+  description = "Comma-separated Cognito subs exempt from the daily /ask quota"
+  default     = "44b83498-10f1-70be-9b91-b7b7f61986c5"
+}
+
 variable "waitlist_notify_email" {
   type        = string
   description = "Address that receives SNS notifications for new waitlist signups"

@@ -65,6 +65,11 @@ variable "admin_emails" {
   default = "m@rco.sh"
 }
 
+variable "quota_exempt_subs" {
+  type    = string
+  default = ""
+}
+
 # Address that receives SNS notifications for new waitlist signups.
 variable "waitlist_notify_email" {
   type    = string
