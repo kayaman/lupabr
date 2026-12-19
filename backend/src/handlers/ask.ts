@@ -4,7 +4,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
-import { isAdmin } from '../lib/admin';
+import { hasAccess } from '../lib/admin';
 import { buildHistoryFromStored, runChat, runSimplify } from '../lib/claude';
 import {
   appendMessage,
@@ -46,7 +46,7 @@ type AskResponse = {
 };
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.magj.dev',
+  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
@@ -109,11 +109,11 @@ export const handler = async (
   const sub = claims?.sub as string | undefined;
   const email = claims?.email as string | undefined;
   if (!sub) return err('auth');
-  // Admin-only gate. Non-admins are blocked at /ask regardless of any
-  // grandfathered Cognito session, so closing the beta does not require
-  // revoking refresh tokens.
-  if (!isAdmin(email)) {
-    log.warn('ask rejected — not admin', { email });
+  // Access gate (open, or admin-only when OPEN_ACCESS is off). Checked on
+  // every call, so closing access again does not require revoking refresh
+  // tokens.
+  if (!hasAccess(email)) {
+    log.warn('ask rejected — no access', { email });
     return err('not_admin');
   }
   const requestLog = log.with({ sub });

@@ -10,3 +10,11 @@ variable "presignup_lambda_arn" {
   type        = string
   description = "ARN of the PreSignUp Lambda trigger (closed-beta admin gate)"
 }
+variable "google_client_id" {
+  type    = string
+  default = ""
+}
+variable "google_secret_name" {
+  type    = string
+  default = ""
+}

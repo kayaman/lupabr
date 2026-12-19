@@ -9,8 +9,8 @@ Lupa Brasil is a conversational AI product layered over Brazil's [Portal da Tran
 ```
 design-system/         # design tokens + brand SVGs (single source of truth)
 apps/
-  marketing/           # static HTML/CSS landing site → lupabr.magj.dev
-  web-app/             # Vite + React + TS chat SPA → app.lupabr.magj.dev
+  marketing/           # static HTML/CSS landing site → lupabr.com
+  web-app/             # Vite + React + TS chat SPA → app.lupabr.com
 backend/               # Node 20 Lambdas (Claude + Portal da Transparência)
 infra/
   bootstrap/           # one-shot: TF state, OIDC provider, bootstrap role
@@ -39,10 +39,10 @@ npm run dev:backend
 
 | | |
 |---|---|
-| Marketing | https://lupabr.magj.dev |
-| Web app | https://app.lupabr.magj.dev |
-| API | https://api.lupabr.magj.dev |
-| Auth (Cognito hosted UI) | https://auth.lupabr.magj.dev |
+| Marketing | https://lupabr.com |
+| Web app | https://app.lupabr.com |
+| API | https://api.lupabr.com |
+| Auth (Cognito hosted UI) | https://auth.lupabr.com |
 
 ## Deployment
 
@@ -56,9 +56,13 @@ All deploys run from GitHub Actions on push to `main`, authenticated via OIDC (n
 
 Pull requests run `ci.yml` — `terraform plan`, Biome lint, and Vitest.
 
-## Closed-beta access
+## Access
 
-Sign-up is gated by `ADMIN_EMAILS` (comma-separated, default `m@rco.sh`). The Cognito PreSignUp Lambda rejects any email not on that list, and the `/ask` and `/conversations` Lambdas enforce the same gate from the JWT's `email` claim. Public visitors land on a waitlist form at `app.lupabr.magj.dev`; each new signup writes to DynamoDB (`PK="WAITLIST"`) and publishes to the `lupabr-prod-waitlist-signups` SNS topic, which emails the address in `var.waitlist_notify_email` (default `m@rco.sh`).
+Access is public: `var.open_access = true` (default) lets anyone sign up with Google or email/password, and the per-user daily `/ask` quota is the cost guard. Setting `open_access = false` and applying returns to the admin-only closed beta, gated by `ADMIN_EMAILS` (comma-separated, default `m@rco.sh`) in the PreSignUp Lambda and in `/ask` and `/conversations` (JWT `email` claim); the web app is rebuilt from the same Terraform output on its next deploy.
+
+Google sign-in is on when `var.google_client_id` is set and the client secret is in Secrets Manager under `lupabr/google-oauth-client-secret`. A first Google sign-in with the same verified email as an existing email/password account is linked to it by the PreSignUp trigger (same `sub`, history and quota).
+
+In closed-beta mode, public visitors land on a waitlist form at `app.lupabr.com`; each new signup writes to DynamoDB (`PK="WAITLIST"`) and publishes to the `lupabr-prod-waitlist-signups` SNS topic, which emails the address in `var.waitlist_notify_email` (default `m@rco.sh`).
 
 To add a new admin: edit `var.admin_emails` (in `infra/terraform.tfvars` or your wrapper) and `terraform apply`. The change updates the env on both the `ask` and `presignup` Lambdas in a single deploy.
 

@@ -16,6 +16,8 @@ interface ImportMetaEnv {
   readonly VITE_AUTH_REDIRECT_SIGN_IN?: string;
   readonly VITE_AUTH_REDIRECT_SIGN_OUT?: string;
   readonly VITE_ADMIN_EMAILS?: string;
+  readonly VITE_OPEN_ACCESS?: string;
+  readonly VITE_GOOGLE_SIGNIN?: string;
 }
 
 interface ImportMeta {

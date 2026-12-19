@@ -15,7 +15,7 @@ variable "stage" {
 
 variable "domain" {
   type    = string
-  default = "lupabr.magj.dev"
+  default = "lupabr.com"
 }
 
 variable "github_owner" {
@@ -49,8 +49,30 @@ variable "alert_email" {
   default     = "m@rco.sh"
 }
 
-# Admin-only beta. Comma-separated list of emails permitted to sign up
-# and call /ask. Everything else gets 403 + waitlist messaging.
+# Public access: anyone may sign up and call /ask, within the daily quota.
+# Set false to fall back to the admin-only beta (admin_emails) without a
+# code change: PreSignUp, /ask and /conversations all read it.
+variable "open_access" {
+  type    = bool
+  default = true
+}
+
+# Google sign-in. Empty client ID = Google IdP not created (the web app hides
+# the button). The client secret is never in code: put it in Secrets Manager
+# under google_client_secret_name, then set google_client_id.
+variable "google_client_id" {
+  type        = string
+  description = "Google OAuth web client ID (public value); empty disables Google sign-in"
+  default     = ""
+}
+
+variable "google_client_secret_name" {
+  type        = string
+  description = "Secrets Manager secret holding the Google OAuth client secret (plain string)"
+  default     = "lupabr/google-oauth-client-secret"
+}
+
+# Admins: used only when open_access = false (and for anything admin-only).
 variable "admin_emails" {
   type        = string
   description = "Comma-separated list of admin emails for the closed beta"

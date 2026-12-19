@@ -17,3 +17,14 @@ export function isAdmin(email: string | null | undefined): boolean {
   if (!email) return false;
   return ADMINS.has(email.trim().toLowerCase());
 }
+
+/**
+ * UX mirror of the backend's hasAccess(): with VITE_OPEN_ACCESS=true every
+ * signed-in user gets the app; otherwise only admins (closed beta).
+ */
+export const OPEN_ACCESS = import.meta.env.VITE_OPEN_ACCESS === 'true';
+
+export function hasAccess(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return OPEN_ACCESS || isAdmin(email);
+}

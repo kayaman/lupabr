@@ -90,11 +90,11 @@ provider "aws" {
 # so a single provider is enough.
 
 data "aws_caller_identity" "current" {}
-# lupabr.magj.dev is a subdomain of magj.dev, whose hosted zone already
-# lives in this account. All lupabr records go directly in the parent zone:
-# no child-zone delegation to configure, no extra $0.50/mo zone.
-data "aws_route53_zone" "primary" {
-  name = "magj.dev."
+# Every lupabr record lives in the lupabr.com zone (aws_route53_zone.lupabr_com
+# below), delegated from GoDaddy. The old lupabr.magj.dev records in the
+# magj.dev zone are removed by the switch.
+locals {
+  zone_id = aws_route53_zone.lupabr_com.zone_id
 }
 
 # ---- ACM cert covering apex + wildcard ----
@@ -113,7 +113,7 @@ resource "aws_route53_record" "cert_validation" {
     for dvo in aws_acm_certificate.wildcard.domain_validation_options :
     dvo.domain_name => dvo
   }
-  zone_id         = data.aws_route53_zone.primary.zone_id
+  zone_id         = local.zone_id
   name            = each.value.resource_record_name
   type            = each.value.resource_record_type
   records         = [each.value.resource_record_value]
@@ -133,7 +133,7 @@ data "aws_secretsmanager_secret" "portal" {
 
 # ---- Cognito ----
 # IMPORTANT: aws_cognito_user_pool_domain validates that the *parent* domain
-# (lupabr.magj.dev) has at least one DNS A record. The marketing CloudFront alias
+# (var.domain) has at least one DNS A record. The marketing CloudFront alias
 # provides that, so auth must be created after marketing.
 module "auth" {
   source    = "./modules/auth"
@@ -142,12 +142,14 @@ module "auth" {
   project              = var.project
   stage                = var.stage
   domain               = var.domain
-  zone_id              = data.aws_route53_zone.primary.zone_id
+  zone_id              = local.zone_id
   acm_cert_arn         = aws_acm_certificate_validation.wildcard.certificate_arn
   app_callback         = "https://app.${var.domain}/"
   app_logout           = "https://app.${var.domain}/"
   marketing_url        = "https://${var.domain}/"
   presignup_lambda_arn = module.api.presignup_function_arn
+  google_client_id     = var.google_client_id
+  google_secret_name   = var.google_client_secret_name
 
   depends_on = [module.marketing]
 }
@@ -169,7 +171,7 @@ module "api" {
   project               = var.project
   stage                 = var.stage
   domain                = var.domain
-  zone_id               = data.aws_route53_zone.primary.zone_id
+  zone_id               = local.zone_id
   acm_cert_arn          = aws_acm_certificate_validation.wildcard.certificate_arn
   cors_origin           = "https://app.${var.domain}"
   user_pool_id          = module.auth.user_pool_id
@@ -181,6 +183,8 @@ module "api" {
   bedrock_model_id      = var.bedrock_model_id
   lambda_artifacts_path = var.lambda_artifacts_path
   admin_emails          = var.admin_emails
+  open_access           = var.open_access
+  app_origin            = "https://app.${var.domain}"
   quota_exempt_subs     = var.quota_exempt_subs
   daily_unit_limit      = var.daily_unit_limit
   waitlist_notify_email = var.waitlist_notify_email
@@ -196,7 +200,7 @@ module "marketing" {
   name         = "marketing"
   fqdn         = var.domain
   apex_domain  = var.domain
-  zone_id      = data.aws_route53_zone.primary.zone_id
+  zone_id      = local.zone_id
   acm_cert_arn = aws_acm_certificate_validation.wildcard.certificate_arn
   spa_fallback = false
   bucket_name  = "${var.project}-marketing-${data.aws_caller_identity.current.account_id}"
@@ -211,7 +215,7 @@ module "web_app" {
   name         = "web-app"
   fqdn         = "app.${var.domain}"
   apex_domain  = var.domain
-  zone_id      = data.aws_route53_zone.primary.zone_id
+  zone_id      = local.zone_id
   acm_cert_arn = aws_acm_certificate_validation.wildcard.certificate_arn
   spa_fallback = true
   bucket_name  = "${var.project}-web-app-${data.aws_caller_identity.current.account_id}"
@@ -241,6 +245,49 @@ resource "aws_lambda_permission" "cognito_invoke_presignup" {
   source_arn    = module.auth.user_pool_arn
 }
 
+# Google sign-in account linking: on a first Google sign-in the PreSignUp
+# trigger looks up a local user with the same verified email (ListUsers) and
+# links the Google identity to it (AdminLinkProviderForUser), so one person
+# keeps one sub. Root-level for the same reason as the permission above: the
+# pool ARN is only known after the pool, which itself references the Lambda.
+data "aws_iam_policy_document" "presignup_link" {
+  statement {
+    sid       = "LinkFederatedUsers"
+    actions   = ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"]
+    resources = [module.auth.user_pool_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "presignup_link" {
+  name   = "link-federated-users"
+  role   = module.api.presignup_role_name
+  policy = data.aws_iam_policy_document.presignup_link.json
+}
+
+# Google sign-in: the auth module reads the Google client secret at plan
+# time, and PR plans run as lupabr-tf-plan (ReadOnlyAccess, which excludes
+# GetSecretValue). Grant that role this one secret. It already reads the
+# state, where Cognito's provider_details keep the secret anyway, so this
+# widens nothing. The role belongs to infra/bootstrap; only this inline
+# policy is managed here.
+data "aws_secretsmanager_secret" "google" {
+  name = var.google_client_secret_name
+}
+
+data "aws_iam_policy_document" "tf_plan_google_secret" {
+  statement {
+    sid       = "ReadGoogleClientSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [data.aws_secretsmanager_secret.google.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "tf_plan_google_secret" {
+  name   = "read-google-client-secret"
+  role   = "lupabr-tf-plan"
+  policy = data.aws_iam_policy_document.tf_plan_google_secret.json
+}
+
 # ---- IX-1: AWS Budgets cost alerts ----
 module "cost" {
   source    = "./modules/cost"
@@ -252,10 +299,7 @@ module "cost" {
 }
 
 # ---- lupabr.com (registered at GoDaddy, DNS delegated to Route 53) ----
-# Only the zone for now: the app still serves from var.domain under magj.dev.
-# Moving var.domain to lupabr.com waits until GoDaddy points at these
-# nameservers, because ACM DNS validation needs the delegation to be live.
-# prevent_destroy: recreating the zone assigns new nameservers, which would
+# var.domain serves from this zone. prevent_destroy: recreating the zone assigns new nameservers, which would
 # break resolution until the registrar is updated again.
 resource "aws_route53_zone" "lupabr_com" {
   name    = "lupabr.com"

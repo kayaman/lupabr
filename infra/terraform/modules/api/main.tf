@@ -153,7 +153,9 @@ locals {
     # NF-F-4 phase 1: origin embedded into the minted share URL the
     # conversations Lambda returns to the user.
     APP_ORIGIN = var.app_origin
-    # Admin-only beta: ask/handler checks JWT email claim against this list.
+    # Access gate: OPEN_ACCESS=true lets every signed-in user through;
+    # otherwise only ADMIN_EMAILS (the closed-beta fallback).
+    OPEN_ACCESS  = var.open_access ? "true" : "false"
     ADMIN_EMAILS = var.admin_emails
     # Cognito subs with no daily /ask limit (see lib/quota.ts).
     QUOTA_EXEMPT_SUBS = var.quota_exempt_subs
@@ -254,6 +256,7 @@ resource "aws_lambda_function" "presignup" {
   environment {
     variables = {
       DDB_TABLE    = var.ddb_table_name
+      OPEN_ACCESS  = var.open_access ? "true" : "false"
       ADMIN_EMAILS = var.admin_emails
     }
   }

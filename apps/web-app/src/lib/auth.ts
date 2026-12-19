@@ -62,8 +62,16 @@ export async function getCurrentEmail(): Promise<string | null> {
   }
 }
 
+/** True when the deploy built the SPA with the Google IdP configured. */
+export const GOOGLE_SIGNIN_ENABLED = import.meta.env.VITE_GOOGLE_SIGNIN === 'true';
+
 export async function login() {
   await signInWithRedirect();
+}
+
+/** Skip the Cognito page and go straight to Google's account chooser. */
+export async function loginWithGoogle() {
+  await signInWithRedirect({ provider: 'Google' });
 }
 
 export async function logout() {

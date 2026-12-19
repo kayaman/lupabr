@@ -1,12 +1,10 @@
 import logoMarkUrl from '@design-system/assets/logo-mark.svg';
 import { type FormEvent, useState } from 'react';
-import { login } from '../lib/auth';
+import { OPEN_ACCESS } from '../lib/admin';
+import { GOOGLE_SIGNIN_ENABLED, login, loginWithGoogle } from '../lib/auth';
 import '../styles/landing.css';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.magj.dev').replace(
-  /\/$/,
-  '',
-);
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.com').replace(/\/$/, '');
 
 type Status = 'idle' | 'submitting' | 'success' | 'rate_limited' | 'error';
 
@@ -94,6 +92,25 @@ export function WaitlistGate({ signedInEmail, onLogout }: Props = {}) {
                 <span>Você está conectado como {signedInEmail}.</span>
                 <button type="button" className="landing-text-button" onClick={() => onLogout?.()}>
                   Sair da conta
+                </button>
+              </div>
+            ) : OPEN_ACCESS ? (
+              <div className="landing-actions">
+                {GOOGLE_SIGNIN_ENABLED ? (
+                  <button
+                    className="landing-primary"
+                    type="button"
+                    onClick={() => void loginWithGoogle()}
+                  >
+                    Continuar com o Google <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <button className="landing-primary" type="button" onClick={() => void login()}>
+                    Começar agora <span aria-hidden="true">→</span>
+                  </button>
+                )}
+                <button className="landing-text-button" type="button" onClick={() => void login()}>
+                  {GOOGLE_SIGNIN_ENABLED ? 'Entrar com email' : 'Já tenho conta'}
                 </button>
               </div>
             ) : (
@@ -216,7 +233,7 @@ export function WaitlistGate({ signedInEmail, onLogout }: Props = {}) {
           </article>
         </section>
 
-        {!isSignedIn && (
+        {!isSignedIn && !OPEN_ACCESS && (
           <section
             className="landing-waitlist"
             id="lista-de-espera"

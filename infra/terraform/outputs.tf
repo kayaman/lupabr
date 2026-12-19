@@ -16,3 +16,8 @@ output "github_actions_role_arn" { value = module.github_oidc_role.role_arn }
 
 output "lupabr_com_zone_id" { value = aws_route53_zone.lupabr_com.zone_id }
 output "lupabr_com_name_servers" { value = aws_route53_zone.lupabr_com.name_servers }
+
+# Read by the web-app deploy workflow to build the SPA for this environment.
+output "domain" { value = var.domain }
+output "open_access" { value = var.open_access ? "true" : "false" }
+output "google_signin_enabled" { value = var.google_client_id != "" ? "true" : "false" }
