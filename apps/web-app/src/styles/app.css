@@ -1330,6 +1330,36 @@ textarea {
   gap: 14px;
 }
 
+/* Daily usage meter (composer footer). */
+.usage-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.usage-bar {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink-200);
+  overflow: hidden;
+}
+.usage-fill {
+  display: block;
+  height: 100%;
+  background: var(--verde-700, var(--ink-500));
+  transition: width 0.3s ease;
+}
+.usage-high .usage-fill {
+  background: #b7791f;
+}
+.usage-spent {
+  color: var(--negative-700);
+}
+.usage-spent .usage-fill {
+  background: var(--negative-700);
+}
+
 .sources {
   background: var(--paper-100);
   border-left: 1px solid var(--ink-200);

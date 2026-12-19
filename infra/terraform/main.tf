@@ -186,6 +186,7 @@ module "api" {
   open_access           = var.open_access
   app_origin            = "https://app.${var.domain}"
   quota_exempt_subs     = var.quota_exempt_subs
+  daily_unit_limit      = var.daily_unit_limit
   waitlist_notify_email = var.waitlist_notify_email
 }
 
