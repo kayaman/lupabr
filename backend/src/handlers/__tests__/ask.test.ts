@@ -7,8 +7,9 @@ const m = vi.hoisted(() => ({
   fail: vi.fn(),
   release: vi.fn(),
   readJob: vi.fn(),
-  incrementQuota: vi.fn(),
-  refundQuota: vi.fn(),
+  assertBudget: vi.fn(),
+  recordUsage: vi.fn(),
+  getUsage: vi.fn(),
   runChat: vi.fn(),
   appendMessage: vi.fn(),
 }));
@@ -33,8 +34,9 @@ vi.mock('../../lib/quota', () => ({
   QuotaExceededError: class QuotaExceededError extends Error {
     retryAfterSeconds = 60;
   },
-  chargeQuota: m.incrementQuota,
-  refundUserQuota: m.refundQuota,
+  assertWithinBudget: m.assertBudget,
+  recordUsage: m.recordUsage,
+  getUsage: m.getUsage,
 }));
 vi.mock('../../lib/claude', () => ({
   runChat: m.runChat,
@@ -80,7 +82,8 @@ const job = {
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
   m.claim.mockResolvedValue({ status: 'fresh', userSub: 'u1' });
-  m.incrementQuota.mockResolvedValue({ count: 1 });
+  m.assertBudget.mockResolvedValue(undefined);
+  m.recordUsage.mockResolvedValue({ used: 66000, limit: 300000, resetsAt: 'x' });
   m.lambdaSend.mockResolvedValue({});
   m.release.mockResolvedValue(undefined);
   m.fail.mockResolvedValue(undefined);
@@ -92,7 +95,7 @@ describe('POST /ask', () => {
     const res = await handler(httpEvent('POST', { body: { question: 'Quanto?' } }));
     expect(res?.statusCode).toBe(202);
     expect(JSON.parse(res?.body as string)).toEqual({ jobId: KEY, status: 'pending' });
-    expect(m.incrementQuota).toHaveBeenCalledOnce();
+    expect(m.assertBudget).toHaveBeenCalledOnce();
     const invoke = m.lambdaSend.mock.calls[0]?.[0].input;
     expect(invoke.InvocationType).toBe('Event');
     expect(JSON.parse(new TextDecoder().decode(invoke.Payload))).toMatchObject(job);
@@ -102,33 +105,62 @@ describe('POST /ask', () => {
     m.claim.mockResolvedValue({ status: 'cached', result: { conversationId: 'C1' } });
     const res = await handler(httpEvent('POST', { body: { question: 'Quanto?' } }));
     expect(res?.statusCode).toBe(200);
-    expect(m.incrementQuota).not.toHaveBeenCalled();
+    expect(m.assertBudget).not.toHaveBeenCalled();
   });
 
-  it('refunds quota and releases the key if the job cannot start', async () => {
+  it('releases the key if the job cannot start', async () => {
     m.lambdaSend.mockRejectedValue(new Error('throttled'));
     const res = await handler(httpEvent('POST', { body: { question: 'Quanto?' } }));
     expect(res?.statusCode).toBe(500);
     expect(m.release).toHaveBeenCalledWith(KEY, 'u1');
-    expect(m.refundQuota).toHaveBeenCalledWith('u1');
   });
 });
 
 describe('ask job', () => {
   it('stores the answer on the job row and saves both turns', async () => {
-    m.runChat.mockResolvedValue({ answer: { blocks: [], sources: [] }, followUps: [] });
+    m.runChat.mockResolvedValue({
+      answer: { blocks: [], sources: [] },
+      followUps: [],
+      usage: { inputTokens: 58000, outputTokens: 2000 },
+    });
     await handler(job);
-    expect(m.complete).toHaveBeenCalledWith(KEY, expect.objectContaining({ conversationId: 'C1' }));
+    expect(m.recordUsage).toHaveBeenCalledWith('u1', { inputTokens: 58000, outputTokens: 2000 });
+    expect(m.complete).toHaveBeenCalledWith(
+      KEY,
+      expect.objectContaining({
+        conversationId: 'C1',
+        usage: expect.objectContaining({ used: 66000 }),
+      }),
+    );
     expect(m.appendMessage).toHaveBeenCalledTimes(2);
     expect(m.fail).not.toHaveBeenCalled();
   });
 
-  it('records a failure with its code, refunds, and saves no turns', async () => {
+  it('records a failure with its code, charges nothing, and saves no turns', async () => {
     m.runChat.mockRejectedValue(Object.assign(new Error('x'), { name: 'PortalHttpError' }));
     await expect(handler(job)).resolves.toBeUndefined(); // never throws: no async retry
     expect(m.fail).toHaveBeenCalledWith(KEY, 'data_unavailable');
-    expect(m.refundQuota).toHaveBeenCalledWith('u1');
+    expect(m.recordUsage).not.toHaveBeenCalled();
     expect(m.appendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /usage', () => {
+  it("returns today's budget", async () => {
+    m.getUsage.mockResolvedValue({ used: 1, limit: 300000, resetsAt: 'x' });
+    const ev = httpEvent('GET');
+    ev.requestContext.http.path = '/usage';
+    const res = await handler(ev);
+    expect(JSON.parse(res?.body as string)).toEqual({ used: 1, limit: 300000, resetsAt: 'x' });
+  });
+
+  it('refuses POST /ask with 429 when the budget is spent', async () => {
+    const { QuotaExceededError } = await import('../../lib/quota');
+    m.assertBudget.mockRejectedValue(new QuotaExceededError(300000, 60));
+    const res = await handler(httpEvent('POST', { body: { question: 'Quanto?' } }));
+    expect(res?.statusCode).toBe(429);
+    expect(m.release).toHaveBeenCalledWith(KEY, 'u1');
+    expect(m.lambdaSend).not.toHaveBeenCalled();
   });
 });
 

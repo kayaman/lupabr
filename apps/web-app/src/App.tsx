@@ -19,8 +19,10 @@ import {
   AuthExpiredError,
   type OwnerShareItem,
   QuotaExceededError,
+  type UsageSnapshot,
   ask,
   getConversation,
+  getUsage,
   listConversations,
   listShares,
   postFeedback,
@@ -85,6 +87,14 @@ export function App() {
   // NF PWA-2 phase 2: number of /ask requests sitting in the IDB outbox
   // (updated on enqueue and after each drain).
   const [queuedCount, setQueuedCount] = useState(0);
+  // Today's token budget for the composer meter. Loaded on sign-in and
+  // refreshed from every answer's `usage` (and after a 429).
+  const [usage, setUsage] = useState<UsageSnapshot | null>(null);
+  const refreshUsage = () => {
+    getUsage()
+      .then(setUsage)
+      .catch(() => {});
+  };
   const drainingRef = useRef(false);
   const [readCallbackErrorOnce] = useState(() => readCallbackError());
   const [callbackError, setCallbackError] = useState<CognitoCallbackError | null>(() =>
@@ -134,6 +144,12 @@ export function App() {
       sessionStorage.removeItem(LINK_RETRY_KEY);
     }
   }, [readCallbackErrorOnce]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh only when auth changes
+  useEffect(() => {
+    if (authed) refreshUsage();
+    else setUsage(null);
+  }, [authed]);
 
   // V-4: dynamic <title> per route. Crawlers without JS see the index.html
   // default; users in-browser get the question reflected in the tab.
@@ -515,6 +531,7 @@ export function App() {
         sources: res.sources,
         asOf: res.asOf,
       });
+      if (res.usage) setUsage(res.usage);
       // V-4: deep-link the new conversation so reload / share / back-button
       // all resolve to the same view.
       navigate(`/c/${res.conversationId}`);
@@ -542,7 +559,8 @@ export function App() {
         sessionStorage.setItem(COMPOSER_DRAFT_KEY, q);
         setAuthExpired(true);
       } else if (e instanceof QuotaExceededError) {
-        setError(e.serverMessage || 'Você atingiu o limite diário de perguntas.');
+        setError(e.serverMessage || 'Você usou todo o seu limite de uso de hoje.');
+        refreshUsage();
       } else {
         setError(
           e instanceof Error
@@ -617,6 +635,7 @@ export function App() {
         ...(turn.followUps ? { followUps: turn.followUps } : {}),
         ...(turn.lede ? { lede: turn.lede } : {}),
       });
+      if (res.usage) setUsage(res.usage);
       setSimplifiedByTurn((prev) => ({
         ...prev,
         [turnIndex]: {
@@ -628,7 +647,8 @@ export function App() {
     } catch (e) {
       if (e instanceof AuthExpiredError) setAuthExpired(true);
       else if (e instanceof QuotaExceededError) {
-        setError(e.serverMessage || 'Você atingiu o limite diário de perguntas.');
+        setError(e.serverMessage || 'Você usou todo o seu limite de uso de hoje.');
+        refreshUsage();
       } else {
         setError(e instanceof Error ? e.message : 'Não foi possível simplificar a resposta.');
       }
@@ -909,7 +929,7 @@ export function App() {
               </div>
             </>
           )}
-          <Composer onSend={handleSend} disabled={pending} />
+          <Composer onSend={handleSend} disabled={pending} usage={usage} />
         </main>
         <Sources
           sources={convo.sources}

@@ -91,9 +91,14 @@ function textOf(res: ConverseCommandOutput): string {
     .join('\n');
 }
 
-function usageOf(res: ConverseCommandOutput): number {
-  return (res.usage?.inputTokens ?? 0) + (res.usage?.outputTokens ?? 0);
+export type TokenUsage = { inputTokens: number; outputTokens: number };
+
+function addUsage(total: TokenUsage, res: ConverseCommandOutput): void {
+  total.inputTokens += res.usage?.inputTokens ?? 0;
+  total.outputTokens += res.usage?.outputTokens ?? 0;
 }
+
+const totalTokens = (u: TokenUsage) => u.inputTokens + u.outputTokens;
 
 const BUDGET_EXCEEDED_ANSWER: FinalAnswer = {
   blocks: [
@@ -318,6 +323,8 @@ export type RunChatResult = {
   answer: FinalAnswer;
   followUps: string[];
   assistantTextForLog: string;
+  /** Tokens billed by the model across every round, for the user budget. */
+  usage: TokenUsage;
 };
 
 export async function runChat(args: {
@@ -333,8 +340,9 @@ export async function runChat(args: {
 
   const messages: Message[] = [...args.history, { role: 'user', content: [{ text: fenced }] }];
 
-  // III-2: cumulative token tracking
-  let tokensUsed = 0;
+  // III-2: cumulative token tracking (per request, separate from the
+  // per-user daily budget in quota.ts).
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const lastRound = round === MAX_TOOL_ROUNDS - 1;
@@ -344,7 +352,8 @@ export async function runChat(args: {
       tools: CONVERSE_TOOLS,
       ...(lastRound ? { forceTool: 'finalize_answer' } : {}),
     });
-    tokensUsed += usageOf(res);
+    addUsage(usage, res);
+    const tokensUsed = totalTokens(usage);
 
     const toolUses = toolUsesOf(res);
     const finalize = toolUses.find((t) => t.name === 'finalize_answer');
@@ -373,6 +382,7 @@ export async function runChat(args: {
         answer: parsed.data as FinalAnswer,
         followUps,
         assistantTextForLog: textOf(res),
+        usage,
       };
     }
 
@@ -395,6 +405,7 @@ export async function runChat(args: {
         answer: BUDGET_EXCEEDED_ANSWER,
         followUps: [],
         assistantTextForLog: '[budget-aborted]',
+        usage,
       };
     }
 
@@ -475,7 +486,9 @@ export async function runSimplify(args: {
     tools: FINALIZE_ONLY_TOOLS,
   });
 
-  const tokensUsed = usageOf(res);
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
+  addUsage(usage, res);
+  const tokensUsed = totalTokens(usage);
   const finalize = toolUsesOf(res).find((t) => t.name === 'finalize_answer');
   if (!finalize) {
     log?.warn('simplify did not call finalize_answer', { stopReason: res.stopReason });
@@ -499,7 +512,7 @@ export async function runSimplify(args: {
     blocks: parsed.data.blocks.length,
     followUps: followUps.length,
   });
-  return { answer: merged, followUps, assistantTextForLog: '[simplify]' };
+  return { answer: merged, followUps, assistantTextForLog: '[simplify]', usage };
 }
 
 /**
