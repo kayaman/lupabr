@@ -64,6 +64,22 @@ data "aws_iam_policy_document" "runtime" {
   }
 }
 
+# /ask runs as an async job: the ask Lambda invokes itself with
+# InvocationType=Event. ARN built from the name to avoid a dependency cycle
+# (role -> function -> role).
+data "aws_iam_policy_document" "ask_self_invoke" {
+  statement {
+    sid       = "AskSelfInvoke"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:aws:lambda:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:function:${var.project}-${var.stage}-ask"]
+  }
+}
+
+resource "aws_iam_role_policy" "ask_self_invoke" {
+  role   = aws_iam_role.lambda.id
+  policy = data.aws_iam_policy_document.ask_self_invoke.json
+}
+
 resource "aws_iam_role_policy" "runtime" {
   role   = aws_iam_role.lambda.id
   policy = data.aws_iam_policy_document.runtime.json
@@ -143,14 +159,16 @@ locals {
 }
 
 resource "aws_lambda_function" "ask" {
-  function_name                  = "${var.project}-${var.stage}-ask"
-  role                           = aws_iam_role.lambda.arn
-  handler                        = "index.handler"
-  runtime                        = "nodejs22.x"
-  filename                       = data.archive_file.ask.output_path
-  source_code_hash               = data.archive_file.ask.output_base64sha256
-  memory_size                    = 1024
-  timeout                        = 60
+  function_name    = "${var.project}-${var.stage}-ask"
+  role             = aws_iam_role.lambda.arn
+  handler          = "index.handler"
+  runtime          = "nodejs22.x"
+  filename         = data.archive_file.ask.output_path
+  source_code_hash = data.archive_file.ask.output_base64sha256
+  memory_size      = 1024
+  # POST /ask returns 202 within API Gateway's 30s limit; the async
+  # self-invocation that does the work gets the full 90s.
+  timeout                        = 90
   architectures                  = ["arm64"]
   reserved_concurrent_executions = 20 # VIII-1: bound cost + isolate from runaway
 
@@ -161,6 +179,14 @@ resource "aws_lambda_function" "ask" {
   environment {
     variables = local.common_env
   }
+}
+
+# The job handler records every failure on the job row itself, so Lambda's
+# automatic async retries would only re-run (and re-bill) a failed answer.
+resource "aws_lambda_function_event_invoke_config" "ask" {
+  function_name                = aws_lambda_function.ask.function_name
+  maximum_retry_attempts       = 0
+  maximum_event_age_in_seconds = 300
 }
 
 resource "aws_lambda_function" "conversations" {
@@ -563,6 +589,16 @@ resource "aws_lambda_permission" "share" {
 resource "aws_apigatewayv2_route" "ask" {
   api_id             = aws_apigatewayv2_api.this.id
   route_key          = "POST /ask"
+  target             = "integrations/${aws_apigatewayv2_integration.ask.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
+}
+
+# Poll the async /ask job. Same Lambda; the key is the Idempotency-Key the
+# client sent (or the jobId returned by POST /ask).
+resource "aws_apigatewayv2_route" "ask_job" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET /ask/{key}"
   target             = "integrations/${aws_apigatewayv2_integration.ask.id}"
   authorization_type = "JWT"
   authorizer_id      = aws_apigatewayv2_authorizer.jwt.id
