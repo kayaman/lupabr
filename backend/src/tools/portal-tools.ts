@@ -442,12 +442,18 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         .map((a) => Number(a))
         .filter((a) => Number.isFinite(a))
         .slice(0, 6);
-      const results = await Promise.all(
-        anos.map(async (ano) => ({
-          ano,
-          despesas: (await getDespesasPorOrgao({ codigoOrgao, ano })) as DespesaPorFuncao[],
-        })),
-      );
+      // At most 3 Portal calls in flight: the key is shared by every
+      // concurrent /ask, and the Portal rate-limits per key.
+      const results: { ano: number; despesas: DespesaPorFuncao[] }[] = [];
+      for (let i = 0; i < anos.length; i += 3) {
+        const batch = await Promise.all(
+          anos.slice(i, i + 3).map(async (ano) => ({
+            ano,
+            despesas: (await getDespesasPorOrgao({ codigoOrgao, ano })) as DespesaPorFuncao[],
+          })),
+        );
+        results.push(...batch);
+      }
       return results;
     }
     case 'get_empenhos':

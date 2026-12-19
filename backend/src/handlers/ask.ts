@@ -19,10 +19,13 @@ import {
   releaseIdempotency,
 } from '../lib/idempotency';
 import { Logger } from '../lib/log';
-import { configurePortal } from '../lib/portal';
 import { sendPushToUser } from '../lib/push';
-import { QuotaExceededError, dailyLimitFor, incrementUserQuota } from '../lib/quota';
-import { getPortalApiKey } from '../lib/secrets';
+import {
+  QuotaExceededError,
+  dailyLimitFor,
+  incrementUserQuota,
+  refundUserQuota,
+} from '../lib/quota';
 import { isUlid } from '../lib/validate';
 
 type AskResponse = {
@@ -55,14 +58,6 @@ function err(
     headers: { ...corsHeaders, ...(e.headers ?? {}) },
     body: JSON.stringify(e.body),
   };
-}
-
-let bootstrapped = false;
-async function bootstrap() {
-  if (bootstrapped) return;
-  const portalApiKey = await getPortalApiKey();
-  configurePortal(portalApiKey);
-  bootstrapped = true;
 }
 
 export const handler = async (
@@ -142,15 +137,43 @@ export const handler = async (
     await incrementUserQuota(sub, dailyLimitFor(sub));
   } catch (e) {
     if (e instanceof QuotaExceededError) {
-      if (idemKey) await releaseIdempotency(idemKey);
+      if (idemKey) await releaseIdempotency(idemKey, sub);
       return err('quota', { headers: { 'Retry-After': String(e.retryAfterSeconds) } });
     }
     requestLog.error('quota increment failed', { error: e });
-    if (idemKey) await releaseIdempotency(idemKey);
+    if (idemKey) await releaseIdempotency(idemKey, sub);
     return err('internal');
   }
 
-  await bootstrap();
+  // From here on the user has been charged and the idempotency key claimed.
+  // Any failure must give both back, otherwise the user loses a question and
+  // can't retry with the same key.
+  try {
+    return await answerQuestion({
+      sub,
+      question,
+      conversationIdIn,
+      idemKey,
+      requestLog,
+      startedAt,
+    });
+  } catch (e) {
+    requestLog.error('ask failed', { error: e });
+    if (idemKey) await releaseIdempotency(idemKey, sub).catch(() => {});
+    await refundUserQuota(sub);
+    return err(classifyError(e));
+  }
+};
+
+async function answerQuestion(args: {
+  sub: string;
+  question: string;
+  conversationIdIn: string | undefined;
+  idemKey: string | undefined;
+  requestLog: Logger;
+  startedAt: number;
+}): Promise<APIGatewayProxyStructuredResultV2> {
+  const { sub, question, conversationIdIn, idemKey, requestLog, startedAt } = args;
 
   let conversation =
     conversationIdIn !== undefined ? await getConversation(sub, conversationIdIn) : null;
@@ -166,24 +189,15 @@ export const handler = async (
     stored.items.map((m) => ({ role: m.role, content: m.content })),
   );
 
+  const result = await runChat({ history, question, logger: convoLog });
+
+  // Persist the user turn only once we have an answer, so a failed run never
+  // leaves two consecutive user messages in the history.
   await appendMessage({
     conversationId: conversation.conversationId,
     role: 'user',
     content: question,
   });
-
-  let result: Awaited<ReturnType<typeof runChat>>;
-  try {
-    result = await runChat({ history, question, logger: convoLog });
-  } catch (e) {
-    convoLog.error('runChat failed', {
-      conversationId: conversation.conversationId,
-      error: e,
-    });
-    if (idemKey) await releaseIdempotency(idemKey);
-    return err(classifyError(e));
-  }
-
   await appendMessage({
     conversationId: conversation.conversationId,
     role: 'assistant',
@@ -217,8 +231,10 @@ export const handler = async (
   // Fire-and-forget — sendPushToUser already swallows every error path.
   // Lede preferred (citizen framing) and falls back to the question so
   // the notification body always carries something legible.
+  // Awaited: once the handler returns, Lambda freezes the container and an
+  // un-awaited send may never leave. sendPushToUser swallows its own errors.
   const pushBody = result.answer.lede ?? question;
-  void sendPushToUser(
+  await sendPushToUser(
     sub,
     {
       title: 'Lupa Brasil',
@@ -229,7 +245,7 @@ export const handler = async (
   );
 
   return ok(responseBody);
-};
+}
 
 // NF-C-3: /ask/simplify — rewrite an existing answer in plain language.
 // Counts against the same daily quota since it triggers a real LLM call.
@@ -264,8 +280,6 @@ async function handleSimplify(
     return err('internal');
   }
 
-  await bootstrap();
-
   try {
     const result = await runSimplify({
       original: {
@@ -286,7 +300,8 @@ async function handleSimplify(
       ...(result.answer.lede ? { lede: result.answer.lede } : {}),
     });
   } catch (e) {
-    log.error('simplify failed', { error: classifyError(e) });
+    log.error('simplify failed', { code: classifyError(e), error: e });
+    await refundUserQuota(sub);
     return err('internal');
   }
 }

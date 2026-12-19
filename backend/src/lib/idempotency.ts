@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
+  DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
@@ -97,16 +98,26 @@ export async function completeIdempotency<T>(key: string, result: T): Promise<vo
 }
 
 /**
- * Drop a claimed key (e.g., on transient failure that's safe to retry).
+ * Drop a claimed key so a retry with the same key runs fresh (e.g. after a
+ * transient failure). Deleting — rather than marking FAILED — matters:
+ * `claimIdempotency` uses `attribute_not_exists(PK)`, so any row left behind
+ * would make every retry look `in_flight` until the 24h TTL.
+ *
+ * Only the owner's PENDING claim is removed; a DONE result is never dropped.
  */
-export async function releaseIdempotency(key: string): Promise<void> {
-  await ddb.send(
-    new UpdateCommand({
-      TableName: TABLE,
-      Key: { PK: `IDEM#${key}`, SK: '-' },
-      UpdateExpression: 'SET #status = :failed',
-      ExpressionAttributeNames: { '#status': 'status' },
-      ExpressionAttributeValues: { ':failed': 'FAILED' },
-    }),
-  );
+export async function releaseIdempotency(key: string, userSub: string): Promise<void> {
+  try {
+    await ddb.send(
+      new DeleteCommand({
+        TableName: TABLE,
+        Key: { PK: `IDEM#${key}`, SK: '-' },
+        ConditionExpression: '#status = :pending AND userSub = :sub',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: { ':pending': 'PENDING', ':sub': userSub },
+      }),
+    );
+  } catch (e) {
+    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') return;
+    throw e;
+  }
 }

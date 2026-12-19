@@ -24,7 +24,7 @@ for (const h of handlers) {
     entryPoints: [resolve(root, h.entry)],
     bundle: true,
     platform: 'node',
-    target: 'node20',
+    target: 'node22',
     format: 'esm',
     outfile: resolve(dist, h.name, 'index.mjs'),
     sourcemap: true,

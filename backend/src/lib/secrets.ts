@@ -50,8 +50,12 @@ export function invalidateSecretsCache(secretId?: string): void {
   else cache.clear();
 }
 
+export function portalSecretId(): string {
+  return process.env.PORTAL_SECRET_ID ?? 'PORTAL_TRANSPARENCIA_TOKEN';
+}
+
 export async function getPortalApiKey(): Promise<string> {
-  return getSecretString(process.env.PORTAL_SECRET_ID ?? 'PORTAL_TRANSPARENCIA_TOKEN');
+  return getSecretString(portalSecretId());
 }
 
 /**

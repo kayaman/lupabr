@@ -6,6 +6,8 @@ import type { Logger } from './log';
 import { fenceUserQuestion, sanitizeQuestion } from './validate';
 
 const MODEL = process.env.BEDROCK_MODEL_ID ?? 'us.anthropic.claude-sonnet-4-6';
+// Explicit limits: the SDK default (10 min timeout) would outlive the Lambda.
+const BEDROCK_CLIENT_OPTIONS = { timeout: 45_000, maxRetries: 1 } as const;
 const MAX_TOOL_ROUNDS = 8;
 // III-2: hard cap on cumulative tokens per /ask request. ~16k tokens ≈ $0.50.
 const TOKEN_BUDGET = Number.parseInt(process.env.ASK_TOKEN_BUDGET ?? '16000', 10);
@@ -230,7 +232,7 @@ export async function runChat(args: {
   question: string;
   logger?: Logger;
 }): Promise<RunChatResult> {
-  const client = new AnthropicBedrock();
+  const client = new AnthropicBedrock(BEDROCK_CLIENT_OPTIONS);
   const log = args.logger;
 
   // III-5: sanitize + fence the user's question before it goes into the
@@ -367,7 +369,7 @@ export async function runSimplify(args: {
   original: SimplifyInput;
   logger?: Logger;
 }): Promise<RunChatResult> {
-  const client = new AnthropicBedrock();
+  const client = new AnthropicBedrock(BEDROCK_CLIENT_OPTIONS);
   const log = args.logger;
 
   const userMessage = `Resposta original (em JSON):\n\n${JSON.stringify(args.original, null, 0).slice(0, 30_000)}\n\nReescreva-a em linguagem acessível para um adolescente, mantendo os mesmos números e fontes. Chame finalize_answer.`;

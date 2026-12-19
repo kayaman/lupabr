@@ -73,7 +73,7 @@ resource "aws_cloudfront_function" "security_headers" {
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
         "font-src 'self' https://fonts.gstatic.com data:; " +
         "img-src 'self' data: https:; " +
-        "connect-src 'self' https://api.${var.apex_domain} https://*.amazoncognito.com https://cognito-idp.us-east-1.amazonaws.com; " +
+        "connect-src 'self' https://api.${var.apex_domain} https://auth.${var.apex_domain} https://*.amazoncognito.com https://cognito-idp.us-east-1.amazonaws.com; " +
         "frame-ancestors 'none'; " +
         "base-uri 'self'; " +
         "form-action 'self' https://auth.${var.apex_domain}"

@@ -109,6 +109,8 @@ export function userFacingError(
 export function classifyError(e: unknown): ErrorCode {
   if (!(e instanceof Error)) return 'internal';
   const m = e.message;
+  // Portal errors first: a Portal 429 must not be reported as a model outage.
+  if (e.name === 'PortalHttpError' || e.name === 'PortalShapeError') return 'data_unavailable';
   if (m.includes('rate limit') || m.includes('429')) return 'model_unavailable';
   if (m.includes('overloaded') || m.includes('Too many requests')) return 'model_unavailable';
   const status = (e as Error & { status?: number }).status;
