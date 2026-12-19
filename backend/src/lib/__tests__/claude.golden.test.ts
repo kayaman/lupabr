@@ -260,3 +260,19 @@ describe('toConverseTools', () => {
     ]);
   });
 });
+
+describe('finalize_answer soft limits', () => {
+  it('clips an over-long lede and extra follow-ups instead of rejecting the answer', async () => {
+    mockCreate.mockResolvedValueOnce(
+      cannedFinalize({
+        ...SAMPLE_FINAL,
+        lede: 'x'.repeat(400),
+        follow_ups: ['a', 'b', 'c', 'd'],
+      }),
+    );
+    const res = await runChat({ history: [], question: 'q' });
+    expect(res.answer.lede).toHaveLength(160);
+    expect(res.answer.lede?.endsWith('…')).toBe(true);
+    expect(res.followUps).toEqual(['a', 'b', 'c']);
+  });
+});

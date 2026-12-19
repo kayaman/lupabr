@@ -14,6 +14,8 @@ import { getPortalApiKey, invalidateSecretsCache, portalSecretId } from './secre
 const BASE = 'https://api.portaldatransparencia.gov.br/api-de-dados';
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_ATTEMPTS = 3; // 1 try + 2 retries
+// /servidores answers in ~11s even with filters (measured live, 2026-12).
+const SLOW_REQUEST_TIMEOUT_MS = 25_000;
 
 export class PortalShapeError extends Error {
   constructor(
@@ -78,6 +80,7 @@ async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   query: Record<string, string | number | undefined>,
+  opts: { timeoutMs?: number } = {},
 ): Promise<T> {
   const url = new URL(`${BASE}${path}`);
   for (const [k, v] of Object.entries(query)) {
@@ -94,7 +97,7 @@ async function request<T>(
     try {
       res = await fetch(url, {
         headers: { 'chave-api-dados': apiKey, Accept: 'application/json' },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
       });
     } catch (e) {
       const status = e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network';
@@ -136,260 +139,260 @@ async function request<T>(
   }
 }
 
-// Schemas — `loose` so unexpected fields are kept (we just don't trust the model
-// to consume them); `passthrough` would also work. We mark optional everything
-// that isn't load-bearing for the agent's analysis.
-const OrgaoSchema = z.looseObject({
-  codigo: z.string(),
-  descricao: z.string(),
-  codigoSiafi: z.string().optional(),
-});
-export type Orgao = z.infer<typeof OrgaoSchema>;
-const OrgaosSchema = z.array(OrgaoSchema);
+// Schemas follow the official OpenAPI spec
+// (https://api.portaldatransparencia.gov.br/v3/api-docs) checked against live
+// responses. They are `loose` (unknown fields kept) and declare only the
+// fields we rely on, all optional, so a Portal change degrades gracefully.
+// Money: most endpoints send BR-formatted strings ("209.665.968.602,07");
+// contratos/licitacoes/viagens send numbers. `money` accepts both.
 
-export async function searchOrgaos(query: string, pagina = 1): Promise<Orgao[]> {
-  return request('/orgaos-siafi', OrgaosSchema, { descricao: query, pagina });
+/** Parse "1.234.567,89" (or a number) into a number; blank → undefined. */
+export function parseBrMoney(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v !== 'string' || v.trim() === '') return undefined;
+  const n = Number(v.trim().replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+}
+const money = z.preprocess(parseBrMoney, z.number().optional());
+const str = z.string().nullish();
+const named = z.looseObject({ nome: str }).nullish();
+
+/** Format a 1-12 month and year as the Portal's DD/MM/AAAA month bounds. */
+function monthBounds(ano: number, mes: number): { de: string; ate: string } {
+  const mm = String(mes).padStart(2, '0');
+  const last = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return { de: `01/${mm}/${ano}`, ate: `${last}/${mm}/${ano}` };
 }
 
-const DespesaPorFuncaoSchema = z.looseObject({
-  funcao: z.looseObject({ codigo: z.string(), descricao: z.string() }).optional(),
-  empenhado: z.number().optional(),
-  liquidado: z.number().optional(),
-  pago: z.number().optional(),
-});
-export type DespesaPorFuncao = z.infer<typeof DespesaPorFuncaoSchema>;
-const DespesasSchema = z.array(DespesaPorFuncaoSchema);
+/**
+ * The orgão search endpoints do a case- AND accent-sensitive substring match
+ * ("Saúde" finds the ministry; "saude", "SAÚDE" find nothing). Query a few
+ * spellings and merge the results.
+ */
+function searchVariants(q: string): string[] {
+  const t = q.trim();
+  const stripped = t.normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  // Title Case, but PT connectives stay lowercase: "Ministério da Saúde".
+  const small = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  const title = t
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w, i) => (i > 0 && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+  return [...new Set([t, title, stripped.toUpperCase()])].filter(Boolean);
+}
 
-export async function getDespesasPorOrgao(args: {
-  codigoOrgao: string;
-  ano: number;
-  pagina?: number;
-}): Promise<DespesaPorFuncao[]> {
-  return request('/despesas/por-orgao', DespesasSchema, {
-    codigoOrgao: args.codigoOrgao,
-    ano: args.ano,
-    pagina: args.pagina ?? 1,
+async function searchByVariants<T extends { codigo?: string }>(
+  path: string,
+  schema: z.ZodType<T[]>,
+  query: string,
+): Promise<T[]> {
+  const results = await Promise.all(
+    searchVariants(query).map((descricao) => request(path, schema, { descricao, pagina: 1 })),
+  );
+  const seen = new Set<string>();
+  return results.flat().filter((o) => {
+    const k = o.codigo ?? JSON.stringify(o);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
   });
 }
 
-const EmpenhoSchema = z.looseObject({
-  id: z.string().optional(),
-  numero: z.string().optional(),
-  ug: z.looseObject({ codigo: z.string(), descricao: z.string() }).optional(),
-  data: z.string().optional(),
-  valor: z.number().optional(),
-  favorecido: z
-    .looseObject({ nome: z.string().optional(), cnpjCpf: z.string().optional() })
-    .optional(),
-  observacao: z.string().optional(),
-});
-export type Empenho = z.infer<typeof EmpenhoSchema>;
-const EmpenhosSchema = z.array(EmpenhoSchema);
+const OrgaoSchema = z.looseObject({ codigo: z.string(), descricao: z.string() });
+export type Orgao = z.infer<typeof OrgaoSchema>;
+const OrgaosSchema = z.array(OrgaoSchema);
 
-export async function getEmpenhos(args: {
+/** SIAFI órgão codes — used by despesas, contratos, licitações, viagens, cartões, imóveis. */
+export async function searchOrgaos(query: string): Promise<Orgao[]> {
+  return searchByVariants('/orgaos-siafi', OrgaosSchema, query);
+}
+
+/** SIAPE órgão codes — a different numbering, used only by /servidores. */
+export async function searchOrgaosSiape(query: string): Promise<Orgao[]> {
+  return searchByVariants('/orgaos-siape', OrgaosSchema, query);
+}
+
+const DespesaAnualSchema = z.looseObject({
+  ano: z.number().nullish(),
+  orgao: str,
+  codigoOrgao: str,
+  orgaoSuperior: str,
+  codigoOrgaoSuperior: str,
+  empenhado: money,
+  liquidado: money,
+  pago: money,
+});
+export type DespesaAnual = z.infer<typeof DespesaAnualSchema>;
+const DespesasAnuaisSchema = z.array(DespesaAnualSchema);
+
+/**
+ * Annual spending (empenhado/liquidado/pago) for an órgão and its vinculadas.
+ * The code may be a ministry (órgão superior) or a vinculada; try the former
+ * first, then the latter.
+ */
+export async function getDespesasPorOrgao(args: {
   codigoOrgao: string;
   ano: number;
-  pagina?: number;
-}): Promise<Empenho[]> {
-  return request('/empenhos', EmpenhosSchema, {
-    codigoOrgao: args.codigoOrgao,
+}): Promise<DespesaAnual[]> {
+  const asSuperior = await request('/despesas/por-orgao', DespesasAnuaisSchema, {
     ano: args.ano,
-    pagina: args.pagina ?? 1,
+    orgaoSuperior: args.codigoOrgao,
+    pagina: 1,
+  });
+  if (asSuperior.length > 0) return asSuperior;
+  return request('/despesas/por-orgao', DespesasAnuaisSchema, {
+    ano: args.ano,
+    orgao: args.codigoOrgao,
+    pagina: 1,
   });
 }
 
 const ContratoSchema = z.looseObject({
-  id: z.string().optional(),
-  numero: z.string().optional(),
-  objeto: z.string().optional(),
-  valorInicialCompra: z.number().optional(),
+  id: z.number().nullish(),
+  numero: str,
+  objeto: str,
+  situacaoContrato: str,
+  modalidadeCompra: str,
+  unidadeGestora: z.looseObject({ codigo: str, nome: str }).nullish(),
+  dataAssinatura: str,
+  dataInicioVigencia: str,
+  dataFimVigencia: str,
   fornecedor: z
-    .looseObject({ nome: z.string().optional(), cnpjCpf: z.string().optional() })
-    .optional(),
-  unidadeGestora: z.looseObject({ codigo: z.string(), descricao: z.string() }).optional(),
-  dataAssinatura: z.string().optional(),
+    .looseObject({ nome: str, cnpjFormatado: str, cpfFormatado: str, tipo: str })
+    .nullish(),
+  valorInicialCompra: money,
+  valorFinalCompra: money,
 });
 export type Contrato = z.infer<typeof ContratoSchema>;
 const ContratosSchema = z.array(ContratoSchema);
 
+/** Contracts in force during `ano` (vigência window), optional min value. */
 export async function getContratos(args: {
   codigoOrgao: string;
   ano: number;
   valorInicialMin?: number;
   pagina?: number;
 }): Promise<Contrato[]> {
-  return request('/contratos', ContratosSchema, {
+  const rows = await request('/contratos', ContratosSchema, {
     codigoOrgao: args.codigoOrgao,
-    ano: args.ano,
-    valorInicialDe: args.valorInicialMin,
+    dataInicial: `01/01/${args.ano}`,
+    dataFinal: `31/12/${args.ano}`,
     pagina: args.pagina ?? 1,
   });
+  // The API has no value filter: apply it to the page we got.
+  const min = args.valorInicialMin;
+  return min === undefined ? rows : rows.filter((c) => (c.valorInicialCompra ?? 0) >= min);
 }
 
-/**
- * /ceis — Cadastro de Empresas Inidôneas e Suspensas (the federal "lista
- * suja"). Companies and people that have been sanctioned and are
- * provisionally barred from contracting with the União. Read this to
- * answer "is the supplier of contract X on the blacklist?" — one of the
- * single most story-worthy joins in the Portal.
- *
- * The Portal exposes /ceis with cpfCnpj or nome filters; both optional, but
- * at least one is generally needed to keep the payload sane. The agent
- * should pass the CNPJ from a previously-fetched contrato.fornecedor /
- * empenho.favorecido row whenever it wants to cross-reference.
- */
-const CeisEntrySchema = z.looseObject({
-  // Note: the API mixes CPF / CNPJ depending on the entry. Both are
-  // formatted strings.
-  cpfFormatado: z.string().optional(),
-  cnpjFormatado: z.string().optional(),
-  nomeInformado: z.string().optional(),
-  razaoSocial: z.string().optional(),
-  nomeFantasia: z.string().optional(),
-  dataInicioSancao: z.string().optional(),
-  dataFinalSancao: z.string().optional(),
-  orgaoSancionador: z
-    .looseObject({
-      nome: z.string().optional(),
-      siglaUf: z.string().optional(),
-      poder: z.string().optional(),
-    })
-    .optional(),
-  tipoSancao: z.looseObject({ descricao: z.string().optional() }).optional(),
-  fundamentacao: z.string().optional(),
-  detalhamento: z.string().optional(),
-});
+const SancaoBase = {
+  id: z.number().nullish(),
+  dataInicioSancao: str,
+  dataFimSancao: str,
+  dataPublicacaoSancao: str,
+  tipoSancao: z.looseObject({ descricaoResumida: str }).nullish(),
+  orgaoSancionador: z.looseObject({ nome: str, siglaUf: str, poder: str, esfera: str }).nullish(),
+  sancionado: z.looseObject({ nome: str, codigoFormatado: str }).nullish(),
+  fundamentacao: z.array(z.looseObject({ codigo: str, descricao: str })).nullish(),
+  detalhamentoPublicacao: str,
+  linkPublicacao: str,
+  numeroProcesso: str,
+};
+const CeisEntrySchema = z.looseObject(SancaoBase);
 export type CeisEntry = z.infer<typeof CeisEntrySchema>;
-const CeisSchema = z.array(CeisEntrySchema);
+const CnepEntrySchema = z.looseObject({ ...SancaoBase, valorMulta: money });
+export type CnepEntry = z.infer<typeof CnepEntrySchema>;
 
+/** Sanction lookups match CPF/CNPJ digits, and names only in UPPERCASE. */
+function sancaoQuery(args: { cpfCnpj?: string; nome?: string; pagina?: number }) {
+  return {
+    ...(args.cpfCnpj ? { codigoSancionado: args.cpfCnpj.replace(/\D/g, '') } : {}),
+    ...(args.nome ? { nomeSancionado: args.nome.toUpperCase() } : {}),
+    pagina: args.pagina ?? 1,
+  };
+}
+
+/** /ceis — Cadastro de Empresas Inidôneas e Suspensas (the "lista suja"). */
 export async function getCeis(args: {
   cpfCnpj?: string;
   nome?: string;
   pagina?: number;
 }): Promise<CeisEntry[]> {
-  return request('/ceis', CeisSchema, {
-    ...(args.cpfCnpj ? { cpfCnpj: args.cpfCnpj } : {}),
-    ...(args.nome ? { nome: args.nome } : {}),
-    pagina: args.pagina ?? 1,
-  });
+  return request('/ceis', z.array(CeisEntrySchema), sancaoQuery(args));
 }
 
-/**
- * /cnep — Cadastro Nacional de Empresas Punidas, the companion list to CEIS
- * but specifically for sanctions under the Lei Anticorrupção (Lei 12.846).
- * Differs from CEIS in two ways worth knowing:
- *   1. Adds `valorMulta` — the monetary fine attached to each sanction.
- *   2. Tends to cover companies caught in corruption / harm-to-public-admin
- *      cases (CEIS is broader — also bidder fraud, contract default, etc.).
- * Combined with CEIS, the two cover the full federal sanction picture.
- */
-const CnepEntrySchema = z.looseObject({
-  cpfFormatado: z.string().optional(),
-  cnpjFormatado: z.string().optional(),
-  nomeInformado: z.string().optional(),
-  razaoSocial: z.string().optional(),
-  nomeFantasia: z.string().optional(),
-  dataInicioSancao: z.string().optional(),
-  dataFinalSancao: z.string().optional(),
-  valorMulta: z.number().optional(),
-  orgaoSancionador: z
-    .looseObject({
-      nome: z.string().optional(),
-      siglaUf: z.string().optional(),
-      poder: z.string().optional(),
-    })
-    .optional(),
-  tipoSancao: z.looseObject({ descricao: z.string().optional() }).optional(),
-  fundamentacao: z.string().optional(),
-  detalhamento: z.string().optional(),
-});
-export type CnepEntry = z.infer<typeof CnepEntrySchema>;
-const CnepSchema = z.array(CnepEntrySchema);
-
+/** /cnep — sanctions under the Lei Anticorrupção (adds valorMulta). */
 export async function getCnep(args: {
   cpfCnpj?: string;
   nome?: string;
   pagina?: number;
 }): Promise<CnepEntry[]> {
-  return request('/cnep', CnepSchema, {
-    ...(args.cpfCnpj ? { cpfCnpj: args.cpfCnpj } : {}),
-    ...(args.nome ? { nome: args.nome } : {}),
-    pagina: args.pagina ?? 1,
-  });
+  return request('/cnep', z.array(CnepEntrySchema), sancaoQuery(args));
 }
 
 /**
- * /emendas — parliamentary amendments (earmarks) authored by deputies,
- * senators, and commissions. Each row pins a chunk of the federal budget to
- * a named author + function + locality, then exposes how much of it has been
- * empenhado / liquidado / pago. Politically hot data — the canonical "follow
- * the money" trail from a politician's name to a real disbursement.
+ * /emendas — parliamentary amendments. `funcao`/`subfuncao` are names (not
+ * objects) and values are BR-formatted strings. The API can't filter by
+ * author type, so `tipoAutor` filters the returned page.
  */
 const EmendaSchema = z.looseObject({
-  codigoEmenda: z.string().optional(),
-  ano: z.union([z.string(), z.number()]).optional(),
-  numeroEmenda: z.string().optional(),
-  nomeAutor: z.string().optional(),
-  // DEPUTADO / SENADOR / COMISSAO / BANCADA / RELATOR, etc.
-  tipoAutor: z.string().optional(),
-  localidadeDoGasto: z.string().optional(),
-  funcao: z
-    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
-  subfuncao: z
-    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
-  valorEmpenhado: z.number().optional(),
-  valorLiquidado: z.number().optional(),
-  valorPago: z.number().optional(),
-  valorRestoInscrito: z.number().optional(),
+  codigoEmenda: str,
+  ano: z.number().nullish(),
+  tipoEmenda: str,
+  autor: str,
+  nomeAutor: str,
+  tipoAutor: str,
+  ufAutor: str,
+  numeroEmenda: str,
+  localidadeDoGasto: str,
+  funcao: str,
+  subfuncao: str,
+  valorEmpenhado: money,
+  valorLiquidado: money,
+  valorPago: money,
+  valorRestoInscrito: money,
+  valorRestoPago: money,
 });
 export type Emenda = z.infer<typeof EmendaSchema>;
-const EmendasSchema = z.array(EmendaSchema);
 
 export async function getEmendas(args: {
   ano: number;
   nomeAutor?: string;
   tipoAutor?: string;
+  codigoFuncao?: string;
   pagina?: number;
 }): Promise<Emenda[]> {
-  return request('/emendas', EmendasSchema, {
+  const rows = await request('/emendas', z.array(EmendaSchema), {
     ano: args.ano,
     ...(args.nomeAutor ? { nomeAutor: args.nomeAutor } : {}),
-    ...(args.tipoAutor ? { tipoAutor: args.tipoAutor } : {}),
+    ...(args.codigoFuncao ? { codigoFuncao: args.codigoFuncao } : {}),
     pagina: args.pagina ?? 1,
   });
+  const tipo = args.tipoAutor?.toLowerCase();
+  return tipo ? rows.filter((e) => (e.tipoAutor ?? '').toLowerCase().includes(tipo)) : rows;
 }
 
-/**
- * /pessoas-fisicas-pep — Pessoas Expostas Politicamente. The Portal's
- * roster of people who currently hold (or recently held — there's a 5-year
- * carência window) a politically-sensitive public office. Complements
- * CEIS/CNEP on the integrity side: CEIS+CNEP answer "is this entity
- * sanctioned?", PEP answers "is this person politically exposed?". A hit
- * doesn't imply wrongdoing — it implies enhanced-due-diligence is owed.
- */
+/** /peps — Pessoas Expostas Politicamente (snake_case fields). */
 const PepEntrySchema = z.looseObject({
-  cpfFormatado: z.string().optional(),
-  nome: z.string().optional(),
-  siglaFuncao: z.string().optional(),
-  descricaoFuncao: z.string().optional(),
-  nivelFuncao: z.string().optional(),
-  nomeOrgao: z.string().optional(),
-  dataInicioExercicio: z.string().optional(),
-  dataFimExercicio: z.string().optional(),
-  dataInicioCarencia: z.string().optional(),
-  dataFimCarencia: z.string().optional(),
+  cpf: str,
+  nome: str,
+  sigla_funcao: str,
+  descricao_funcao: str,
+  nivel_funcao: str,
+  cod_orgao: str,
+  nome_orgao: str,
+  dt_inicio_exercicio: str,
+  dt_fim_exercicio: str,
+  dt_fim_carencia: str,
 });
 export type PepEntry = z.infer<typeof PepEntrySchema>;
-const PepSchema = z.array(PepEntrySchema);
 
 export async function getPep(args: {
   cpf?: string;
   nome?: string;
   pagina?: number;
 }): Promise<PepEntry[]> {
-  return request('/pessoas-fisicas-pep', PepSchema, {
+  return request('/peps', z.array(PepEntrySchema), {
     ...(args.cpf ? { cpf: args.cpf } : {}),
     ...(args.nome ? { nome: args.nome } : {}),
     pagina: args.pagina ?? 1,
@@ -397,214 +400,165 @@ export async function getPep(args: {
 }
 
 /**
- * /imoveis-funcionais — federal real estate assigned to public officials
- * (apartamentos funcionais for parliamentarians, judges, ministers, etc.).
- * Each row pins one occupant to one address with start/end dates. The
- * politically interesting question is always "quem mora no quê" — and the
- * occasional "still occupying after leaving office?". Loose schema because
- * the Portal returns fields with slight variance between subsystems.
+ * /imoveis — federal functional real estate, by responsible órgão. The API
+ * lists properties (address, status, region); it has no occupant filter.
  */
-const ImovelFuncionalSchema = z.looseObject({
-  id: z.string().optional(),
-  nomeOcupante: z.string().optional(),
-  cpfFormatado: z.string().optional(),
-  cargoOcupante: z.string().optional(),
-  endereco: z.string().optional(),
-  municipio: z.looseObject({ nome: z.string().optional(), uf: z.string().optional() }).optional(),
-  dataInicialOcupacao: z.string().optional(),
-  dataFinalOcupacao: z.string().optional(),
-  orgaoOcupante: z
-    .looseObject({ codigoSiafi: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
+const ImovelSchema = z.looseObject({
+  id: z.number().nullish(),
+  dataReferencia: str,
+  orgaoResponsavel: z.looseObject({ nome: str, codigoSIAFI: str }).nullish(),
+  situacao: z.looseObject({ descricao: str }).nullish(),
+  regiao: z.looseObject({ descricao: str }).nullish(),
+  endereco: str,
+  cep: str,
 });
-export type ImovelFuncional = z.infer<typeof ImovelFuncionalSchema>;
-const ImoveisFuncionaisSchema = z.array(ImovelFuncionalSchema);
+export type Imovel = z.infer<typeof ImovelSchema>;
 
-export async function getImoveisFuncionais(args: {
-  cpf?: string;
-  nome?: string;
+export async function getImoveis(args: {
+  codigoOrgao?: string;
   pagina?: number;
-}): Promise<ImovelFuncional[]> {
-  return request('/imoveis-funcionais', ImoveisFuncionaisSchema, {
-    ...(args.cpf ? { cpf: args.cpf } : {}),
-    ...(args.nome ? { nome: args.nome } : {}),
+}): Promise<Imovel[]> {
+  return request('/imoveis', z.array(ImovelSchema), {
+    ...(args.codigoOrgao ? { codigoOrgaoSiafiResponsavelGestao: args.codigoOrgao } : {}),
     pagina: args.pagina ?? 1,
   });
 }
 
-/**
- * /cartoes — federal corporate-card transactions (Cartão de Pagamento do
- * Governo Federal — CPGF, CPCC). Each row is one purchase on a federal
- * card: portador (cardholder CPF + name), establishment, transaction
- * date, value, type. Always-on journalism interest — "what did the
- * minister buy on the federal card last quarter?" — and tied to the
- * favorecido surface via estabelecimento.cnpjFormatado.
- *
- * Same single-year bracketing as get_viagens / get_licitacoes. Optional
- * codigoOrgao narrows by ministry; optional cpfPortador (with the format
- * the Portal accepts — masked or unmasked) narrows to one cardholder.
- */
+/** /cartoes — federal corporate-card transactions, by statement month. */
 const CartaoTransacaoSchema = z.looseObject({
-  id: z.string().optional(),
-  dataTransacao: z.string().optional(),
-  valorTransacao: z.number().optional(),
-  portador: z
-    .looseObject({ nome: z.string().optional(), cpfFormatado: z.string().optional() })
-    .optional(),
-  orgao: z
-    .looseObject({ codigoSiafi: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
-  tipoCartao: z.looseObject({ descricao: z.string().optional() }).optional(),
-  tipoTransacao: z.looseObject({ descricao: z.string().optional() }).optional(),
-  estabelecimento: z
-    .looseObject({
-      nome: z.string().optional(),
-      cnpjFormatado: z.string().optional(),
-      municipio: z.string().optional(),
-      estado: z.string().optional(),
-    })
-    .optional(),
+  id: z.number().nullish(),
+  mesExtrato: str,
+  dataTransacao: str,
+  valorTransacao: money,
+  tipoCartao: z.looseObject({ descricao: str }).nullish(),
+  estabelecimento: z.looseObject({ nome: str, cnpjFormatado: str, tipo: str }).nullish(),
+  unidadeGestora: z.looseObject({ codigo: str, nome: str }).nullish(),
+  portador: named,
 });
 export type CartaoTransacao = z.infer<typeof CartaoTransacaoSchema>;
-const CartoesSchema = z.array(CartaoTransacaoSchema);
 
 export async function getCartoes(args: {
   ano: number;
+  mes?: number;
   codigoOrgao?: string;
   cpfPortador?: string;
   pagina?: number;
 }): Promise<CartaoTransacao[]> {
-  const ano = args.ano;
-  return request('/cartoes', CartoesSchema, {
-    dataExtratoInicio: `${ano}-01-01`,
-    dataExtratoFim: `${ano}-12-31`,
+  const [ini, fim] = args.mes ? [args.mes, args.mes] : [1, 12];
+  const mm = (m: number) => `${String(m).padStart(2, '0')}/${args.ano}`;
+  return request('/cartoes', z.array(CartaoTransacaoSchema), {
+    mesExtratoInicio: mm(ini),
+    mesExtratoFim: mm(fim),
     ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
-    ...(args.cpfPortador ? { cpfPortador: args.cpfPortador } : {}),
+    ...(args.cpfPortador ? { cpfPortador: args.cpfPortador.replace(/\D/g, '') } : {}),
     pagina: args.pagina ?? 1,
   });
 }
 
 /**
- * /licitacoes — procurement bidding records. Each row is one licitação
- * (auction / dispensa / pregão / convite / etc.) — the pre-contract step
- * that determines who wins a federal contract. Reading this alongside
- * /contratos completes the procurement chain: licitação → contrato →
- * empenho → favorecido → CEIS/CNEP. The Portal requires a date range; we
- * bracket a single `ano` to Jan 1 → Dec 31 the same way get_viagens does.
- *
- * `modalidade` filters on the Portal's modality code (1 = Convite, 2 =
- * Tomada de preços, 3 = Concorrência, 4 = Concurso, 5 = Leilão, 20 =
- * Pregão, 22 = Dispensa, etc.) — supplied as a free-form number so the
- * agent can pass through whatever the user asks for.
+ * /licitacoes — biddings opened in ONE month (the API rejects longer
+ * windows) for a required órgão. `modalidade` filters the page by name.
  */
 const LicitacaoSchema = z.looseObject({
-  id: z.string().optional(),
-  numero: z.string().optional(),
-  dataAbertura: z.string().optional(),
-  dataPublicacao: z.string().optional(),
-  dataResultadoCompra: z.string().optional(),
-  modalidade: z
-    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
-  situacaoCompra: z.looseObject({ descricao: z.string().optional() }).optional(),
-  valorLicitacao: z.number().optional(),
-  objeto: z.string().optional(),
-  unidadeGestora: z
-    .looseObject({ codigo: z.string().optional(), descricao: z.string().optional() })
-    .optional(),
-  orgao: z
-    .looseObject({
-      codigoSiafi: z.string().optional(),
-      descricao: z.string().optional(),
-    })
-    .optional(),
+  id: z.number().nullish(),
+  licitacao: z.looseObject({ numero: str, objeto: str, numeroProcesso: str }).nullish(),
+  dataAbertura: str,
+  dataResultadoCompra: str,
+  dataPublicacao: str,
+  situacaoCompra: str,
+  modalidadeLicitacao: str,
+  valor: money,
+  municipio: z.looseObject({ nomeIBGE: str }).nullish(),
+  unidadeGestora: z.looseObject({ codigo: str, nome: str }).nullish(),
 });
 export type Licitacao = z.infer<typeof LicitacaoSchema>;
-const LicitacoesSchema = z.array(LicitacaoSchema);
 
 export async function getLicitacoes(args: {
+  codigoOrgao: string;
   ano: number;
-  codigoOrgao?: string;
-  modalidade?: number;
+  mes: number;
+  modalidade?: string;
   pagina?: number;
 }): Promise<Licitacao[]> {
-  const ano = args.ano;
-  return request('/licitacoes', LicitacoesSchema, {
-    dataInicial: `${ano}-01-01`,
-    dataFinal: `${ano}-12-31`,
-    ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
-    ...(args.modalidade !== undefined ? { codigoModalidade: args.modalidade } : {}),
+  const { de, ate } = monthBounds(args.ano, args.mes);
+  const rows = await request('/licitacoes', z.array(LicitacaoSchema), {
+    codigoOrgao: args.codigoOrgao,
+    dataInicial: de,
+    dataFinal: ate,
+    pagina: args.pagina ?? 1,
+  });
+  const mod = args.modalidade?.toLowerCase();
+  return mod ? rows.filter((l) => (l.modalidadeLicitacao ?? '').toLowerCase().includes(mod)) : rows;
+}
+
+/**
+ * /viagens — federal travel for an órgão, trips departing (and returning)
+ * within ONE month: the API requires both windows and caps each at a month.
+ */
+const ViagemSchema = z.looseObject({
+  id: z.number().nullish(),
+  viagem: z.looseObject({ motivo: str, pcdp: str }).nullish(),
+  situacao: str,
+  tipoViagem: str,
+  beneficiario: named,
+  cargo: z.looseObject({ descricao: str }).nullish(),
+  orgao: z.looseObject({ nome: str, sigla: str }).nullish(),
+  dataInicioAfastamento: str,
+  dataFimAfastamento: str,
+  valorTotalDiarias: money,
+  valorTotalPassagem: money,
+  valorTotalViagem: money,
+});
+export type Viagem = z.infer<typeof ViagemSchema>;
+
+export async function getViagens(args: {
+  codigoOrgao: string;
+  ano: number;
+  mes: number;
+  pagina?: number;
+}): Promise<Viagem[]> {
+  const { de, ate } = monthBounds(args.ano, args.mes);
+  return request('/viagens', z.array(ViagemSchema), {
+    dataIdaDe: de,
+    dataIdaAte: ate,
+    dataRetornoDe: de,
+    dataRetornoAte: ate,
+    codigoOrgao: args.codigoOrgao,
     pagina: args.pagina ?? 1,
   });
 }
 
 /**
- * /viagens — federal travel reimbursements (diárias + passagens). Cidadãos
- * read this to spot expensive ministerial trips. The Portal endpoint requires
- * a date range; we accept a single `ano` and bracket it to Jan 1 → Dec 31.
- * `codigoOrgao` narrows by ministry/agency; without it the endpoint pages
- * across all federal travels for the year.
+ * /servidores — needs a SIAPE órgão code (see searchOrgaosSiape) or a CPF.
+ * Rows are nested under `servidor`.
  */
-const ViagemSchema = z.looseObject({
-  id: z.string().optional(),
-  numeroProposta: z.string().optional(),
-  pcdp: z.looseObject({ codigo: z.string().optional(), numero: z.string().optional() }).optional(),
-  nome: z.string().optional(),
-  cargo: z.string().optional(),
-  orgao: z
-    .looseObject({
-      codigoSiafi: z.string().optional(),
-      descricao: z.string().optional(),
-      sigla: z.string().optional(),
-    })
-    .optional(),
-  // Some payloads return destinos as a delimited string, others as an array
-  // of {cidade, uf}; tolerate both via passthrough.
-  destinos: z.union([z.string(), z.array(z.unknown())]).optional(),
-  dataIdaTrecho1: z.string().optional(),
-  dataRetornoUltimoTrecho: z.string().optional(),
-  valor: z.number().optional(),
-  valorPassagens: z.number().optional(),
-  valorDiarias: z.number().optional(),
-  valorOutros: z.number().optional(),
-  motivo: z.string().optional(),
-});
-export type Viagem = z.infer<typeof ViagemSchema>;
-const ViagensSchema = z.array(ViagemSchema);
-
-export async function getViagens(args: {
-  codigoOrgao?: string;
-  ano: number;
-  pagina?: number;
-}): Promise<Viagem[]> {
-  const ano = args.ano;
-  return request('/viagens', ViagensSchema, {
-    dataIdaDe: `${ano}-01-01`,
-    dataIdaAte: `${ano}-12-31`,
-    ...(args.codigoOrgao ? { codigoOrgao: args.codigoOrgao } : {}),
-    pagina: args.pagina ?? 1,
-  });
-}
-
 const ServidorSchema = z.looseObject({
-  id: z.string().optional(),
-  nome: z.string().optional(),
-  cargo: z.looseObject({ descricao: z.string() }).optional(),
-  orgaoExercicio: z
-    .looseObject({ sigla: z.string().optional(), nome: z.string().optional() })
-    .optional(),
-  situacao: z.string().optional(),
+  servidor: z
+    .looseObject({
+      pessoa: named,
+      situacao: str,
+      tipoServidor: str,
+      orgaoServidorExercicio: z.looseObject({ nome: str, sigla: str }).nullish(),
+      orgaoServidorLotacao: z.looseObject({ nome: str, sigla: str }).nullish(),
+    })
+    .nullish(),
 });
 export type Servidor = z.infer<typeof ServidorSchema>;
-const ServidoresSchema = z.array(ServidorSchema);
 
 export async function getServidores(args: {
-  codigoOrgao: string;
+  codigoOrgaoSiape?: string;
+  cpf?: string;
   pagina?: number;
 }): Promise<Servidor[]> {
-  return request('/servidores', ServidoresSchema, {
-    orgaoServidorExercicio: args.codigoOrgao,
-    pagina: args.pagina ?? 1,
-    situacao: 'Ativo',
-  });
+  return request(
+    '/servidores',
+    z.array(ServidorSchema),
+    {
+      ...(args.codigoOrgaoSiape ? { orgaoServidorExercicio: args.codigoOrgaoSiape } : {}),
+      ...(args.cpf ? { cpf: args.cpf.replace(/\D/g, '') } : {}),
+      situacaoServidor: 1, // ativos (without it the query took ~50s live)
+      pagina: args.pagina ?? 1,
+    },
+    { timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+  );
 }
