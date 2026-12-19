@@ -1,18 +1,18 @@
 import {
-  type DespesaPorFuncao,
+  type DespesaAnual,
   getCartoes,
   getCeis,
   getCnep,
   getContratos,
   getDespesasPorOrgao,
   getEmendas,
-  getEmpenhos,
-  getImoveisFuncionais,
+  getImoveis,
   getLicitacoes,
   getPep,
   getServidores,
   getViagens,
   searchOrgaos,
+  searchOrgaosSiape,
 } from '../lib/portal';
 
 export type ComparisonAnchor = { anchor: string; text: string };
@@ -104,22 +104,38 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'search_orgaos',
     description:
-      'Find ministry/agency codes in SIAFI by description. Use this first when the user mentions a ministry by name to obtain the codigoOrgao needed by other tools.',
+      'Find ministry/agency SIAFI codes by name. Use this first when the user mentions a ministry by name to obtain the codigo_orgao needed by despesas, contratos, licitações, viagens, cartões and imóveis. Returns ministries ("Ministério da Saúde - Unidades com vínculo direto") and vinculadas.',
     input_schema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Partial name in PT-BR, e.g. "saúde" or "defesa".' },
+        query: {
+          type: 'string',
+          description: 'Name in PT-BR, e.g. "Saúde", "Defesa", "Educação".',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'search_orgaos_siape',
+    description:
+      'Find ministry/agency SIAPE codes by name. SIAPE is a DIFFERENT numbering from SIAFI, used only by get_servidores (e.g. Ministério da Saúde is SIAFI 36000 but SIAPE 25000).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Name in PT-BR, e.g. "Ministério da Saúde".' },
       },
       required: ['query'],
     },
   },
   {
     name: 'get_despesas_por_orgao',
-    description: 'Federal spending breakdown by function for a given ministry/agency and year.',
+    description:
+      'Annual federal spending totals (empenhado, liquidado, pago, in BRL) for a ministry and each of its vinculadas, for one year. Not broken down by function or by item.',
     input_schema: {
       type: 'object',
       properties: {
-        codigo_orgao: { type: 'string' },
+        codigo_orgao: { type: 'string', description: 'SIAFI code from search_orgaos.' },
         ano: { type: 'integer' },
       },
       required: ['codigo_orgao', 'ano'],
@@ -128,7 +144,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_despesas_por_orgao_anos',
     description:
-      'Convenience for the time-series autopilot — fetches federal spending by function for one ministry/agency across up to 6 years in a single call. Use this when emitting a line-chart that needs N consecutive years.',
+      'Convenience for the time-series autopilot — fetches annual spending totals (empenhado/liquidado/pago) for one ministry/agency across up to 6 years in a single call. Use this when emitting a line-chart that needs N consecutive years.',
     input_schema: {
       type: 'object',
       properties: {
@@ -145,43 +161,34 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'get_empenhos',
-    description: 'List expense commitments (empenhos) for a ministry in a year.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        codigo_orgao: { type: 'string' },
-        ano: { type: 'integer' },
-        pagina: { type: 'integer', default: 1 },
-      },
-      required: ['codigo_orgao', 'ano'],
-    },
-  },
-  {
     name: 'get_contratos',
     description:
-      'List contracts for a ministry in a year, optionally filtered by minimum initial value (BRL).',
+      'List contracts of a ministry/agency in force during a year (15 per page), optionally keeping only those with initial value >= valor_inicial_min (BRL). Each row has número, objeto, fornecedor (nome + cnpjFormatado), modalidadeCompra, vigência and valores.',
     input_schema: {
       type: 'object',
       properties: {
-        codigo_orgao: { type: 'string' },
+        codigo_orgao: { type: 'string', description: 'SIAFI code from search_orgaos.' },
         ano: { type: 'integer' },
         valor_inicial_min: { type: 'number' },
-        pagina: { type: 'integer', default: 1 },
+        pagina: { type: 'integer' },
       },
       required: ['codigo_orgao', 'ano'],
     },
   },
   {
     name: 'get_servidores',
-    description: 'List active federal servers (servidores ativos) in a ministry/agency.',
+    description:
+      'List active federal servers (servidores ativos) of an agency by SIAPE code, or look one up by CPF. 15 per page; each row has nome, situação and órgão de exercício/lotação.',
     input_schema: {
       type: 'object',
       properties: {
-        codigo_orgao: { type: 'string' },
-        pagina: { type: 'integer', default: 1 },
+        codigo_orgao_siape: {
+          type: 'string',
+          description: 'SIAPE code from search_orgaos_siape (NOT the SIAFI code).',
+        },
+        cpf: { type: 'string', description: 'CPF of a specific server.' },
+        pagina: { type: 'integer' },
       },
-      required: ['codigo_orgao'],
     },
   },
   {
@@ -200,42 +207,43 @@ export const TOOLS: ToolDef[] = [
           type: 'string',
           description: 'Busca parcial pelo nome. Use somente se o CPF não estiver disponível.',
         },
-        pagina: { type: 'integer', default: 1 },
+        pagina: { type: 'integer' },
       },
     },
   },
   {
     name: 'get_imoveis_funcionais',
     description:
-      'List federal apartamentos funcionais — public-housing assignments to specific occupants (parlamentares, magistrados, ministros). Each row pins one occupant + endereço + datas de ocupação. Use for "quem mora em apartamento funcional?", "X ainda ocupa após sair do cargo?". Provide cpf (preferred) or nome.',
+      'List federal functional properties (imóveis funcionais) managed by a ministry/agency: endereço, CEP, situação (e.g. ocupado/vago) and região. The API does NOT identify occupants, so it cannot answer "who lives where".',
     input_schema: {
       type: 'object',
       properties: {
-        cpf: { type: 'string', description: 'CPF do ocupante a verificar.' },
-        nome: { type: 'string', description: 'Busca parcial pelo nome do ocupante.' },
-        pagina: { type: 'integer', default: 1 },
+        codigo_orgao: {
+          type: 'string',
+          description: 'Optional. SIAFI code of the responsible órgão (from search_orgaos).',
+        },
+        pagina: { type: 'integer' },
       },
     },
   },
   {
     name: 'get_cartoes',
     description:
-      'List transactions on federal corporate cards (Cartão de Pagamento do Governo Federal — CPGF, CPCC) for a year. Each row carries the portador (cardholder name + CPF), the establishment (with CNPJ + municipality), tipo de cartão, tipo de transação (saque ou compra), data e valor. Use for "gastos com cartão corporativo", "saques do CPGF", "o que o ministro X comprou no cartão", or to follow a specific establishment via its CNPJ.',
+      'List federal corporate-card (CPGF) transactions by statement month: portador (nome), estabelecimento (nome + CNPJ), tipo de cartão, data and valor. 15 per page.',
     input_schema: {
       type: 'object',
       properties: {
         ano: { type: 'integer' },
+        mes: {
+          type: 'integer',
+          description: 'Optional statement month 1-12. Omit for the whole year.',
+        },
         codigo_orgao: {
           type: 'string',
-          description:
-            'Opcional. Código SIAFI para restringir a busca a um órgão. Sem ele, retorna gastos com cartão de todo o Executivo federal.',
+          description: 'Optional. SIAFI code to restrict to one órgão.',
         },
-        cpf_portador: {
-          type: 'string',
-          description:
-            'Opcional. CPF do portador (pode vir formatado ou não). Use quando o usuário pergunta sobre um cardholder específico que já apareceu numa busca anterior.',
-        },
-        pagina: { type: 'integer', default: 1 },
+        cpf_portador: { type: 'string', description: 'Optional. Cardholder CPF.' },
+        pagina: { type: 'integer' },
       },
       required: ['ano'],
     },
@@ -243,42 +251,36 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_licitacoes',
     description:
-      'List federal procurement biddings (licitações) for a year, optionally narrowed by ministry/agency and/or modality code. Each row carries dataAbertura, modalidade (Pregão / Concorrência / Dispensa / etc.), situacaoCompra, valorLicitacao, objeto, and unidade gestora. Use this to answer "como foi licitado?" or "houve dispensa de licitação?" questions, and to chain forward into get_contratos when the user asks about the eventual winner.',
+      'List procurement biddings (licitações) of a ministry/agency opened in ONE month (the API rejects longer periods). Each row has licitacao.objeto, modalidadeLicitacao (e.g. "Pregão", "Dispensa de Licitação", "Inexigibilidade", "Concorrência"), situacaoCompra, datas and valor. 15 per page.',
     input_schema: {
       type: 'object',
       properties: {
+        codigo_orgao: { type: 'string', description: 'SIAFI code from search_orgaos. Required.' },
         ano: { type: 'integer' },
-        codigo_orgao: {
+        mes: { type: 'integer', description: 'Month 1-12 of the opening date. Required.' },
+        modalidade: {
           type: 'string',
           description:
-            'Opcional. Código SIAFI do órgão para restringir a busca. Sem ele, retorna licitações de todo o Executivo federal.',
+            'Optional. Keep only rows whose modalidade contains this text, e.g. "Dispensa", "Inexigibilidade", "Pregão".',
         },
-        modalidade: {
-          type: 'integer',
-          description:
-            'Opcional. Código da modalidade. 1=Convite, 2=Tomada de preços, 3=Concorrência, 5=Leilão, 20=Pregão, 22=Dispensa, 33=Inexigibilidade. Use 22 quando o usuário perguntar por dispensa de licitação.',
-        },
-        pagina: { type: 'integer', default: 1 },
+        pagina: { type: 'integer' },
       },
-      required: ['ano'],
+      required: ['codigo_orgao', 'ano', 'mes'],
     },
   },
   {
     name: 'get_viagens',
     description:
-      'List federal travel reimbursements (viagens com diárias e passagens) for a year, optionally narrowed by ministry/agency. Each item carries the favorecido, destino, motivo, datas, valor de diárias, valor de passagens, and total valor. Use this for questions about ministerial travel, cost of trips, top destinations, or top spenders on travel.',
+      'List federal trips of a ministry/agency departing and returning within ONE month (API limit): beneficiário, cargo, motivo, datas, valorTotalDiarias, valorTotalPassagem and valorTotalViagem. 15 per page.',
     input_schema: {
       type: 'object',
       properties: {
-        codigo_orgao: {
-          type: 'string',
-          description:
-            'Opcional. Código SIAFI do órgão para restringir a busca. Sem ele, retorna todas as viagens federais do ano.',
-        },
+        codigo_orgao: { type: 'string', description: 'SIAFI code from search_orgaos. Required.' },
         ano: { type: 'integer' },
-        pagina: { type: 'integer', default: 1 },
+        mes: { type: 'integer', description: 'Month 1-12. Required.' },
+        pagina: { type: 'integer' },
       },
-      required: ['ano'],
+      required: ['codigo_orgao', 'ano', 'mes'],
     },
   },
   {
@@ -291,14 +293,14 @@ export const TOOLS: ToolDef[] = [
         cpf_cnpj: {
           type: 'string',
           description:
-            'CPF ou CNPJ do fornecedor a verificar. Aceita com ou sem formatação. Use este filtro sempre que tiver o documento (vem de contrato.fornecedor.cnpjCpf ou empenho.favorecido.cnpjCpf).',
+            'CPF ou CNPJ do fornecedor a verificar. Aceita com ou sem formatação. Use este filtro sempre que tiver o documento (vem de contrato.fornecedor.cnpjFormatado ou cartão.estabelecimento.cnpjFormatado).',
         },
         nome: {
           type: 'string',
           description:
             'Busca parcial pelo nome / razão social. Use somente quando o CNPJ não estiver disponível.',
         },
-        pagina: { type: 'integer', default: 1 },
+        pagina: { type: 'integer' },
       },
     },
   },
@@ -312,20 +314,20 @@ export const TOOLS: ToolDef[] = [
         cpf_cnpj: {
           type: 'string',
           description:
-            'CPF ou CNPJ a verificar. Vem normalmente de contrato.fornecedor.cnpjCpf ou empenho.favorecido.cnpjCpf.',
+            'CPF ou CNPJ a verificar. Vem normalmente de contrato.fornecedor.cnpjFormatado.',
         },
         nome: {
           type: 'string',
           description: 'Busca parcial pelo nome / razão social.',
         },
-        pagina: { type: 'integer', default: 1 },
+        pagina: { type: 'integer' },
       },
     },
   },
   {
     name: 'get_emendas',
     description:
-      'List parliamentary amendments (emendas parlamentares) for a year, optionally narrowed by author name or author type. Each row carries the autor (deputado/senador/comissão/bancada), localidade, função orçamentária, and how much was empenhado / liquidado / pago. Use this for questions about parliamentary earmarks, what a specific politician has authored, top authors, or where amendment money was directed.',
+      'List parliamentary amendments (emendas parlamentares) for a year, 15 per page. Each row has autor, tipoAutor (e.g. "Deputado Federal", "Senador", "Bancada", "Comissão"), ufAutor, tipoEmenda, localidadeDoGasto, funcao (area name, e.g. "Saúde") and valorEmpenhado / valorLiquidado / valorPago. The API does not say which ministry executed an amendment; use funcao as the area.',
     input_schema: {
       type: 'object',
       properties: {
@@ -333,15 +335,18 @@ export const TOOLS: ToolDef[] = [
         nome_autor: {
           type: 'string',
           description:
-            'Opcional. Busca parcial pelo nome do parlamentar (ex.: "Marcelo" combina vários). Não invente nomes — peça ao usuário se ele não informou.',
+            'Opcional. Busca parcial pelo nome do parlamentar. Não invente nomes — omita se o usuário não informou.',
         },
         tipo_autor: {
           type: 'string',
-          enum: ['DEPUTADO', 'SENADOR', 'COMISSAO', 'BANCADA', 'RELATOR'],
           description:
-            'Opcional. Restringe ao tipo do autor da emenda. Use "BANCADA" para emendas de bancada estadual e "COMISSAO" para emendas de comissão.',
+            'Opcional. Mantém só autores cujo tipo contém este texto: "Deputado", "Senador", "Bancada", "Comiss", "Relator".',
         },
-        pagina: { type: 'integer', default: 1 },
+        codigo_funcao: {
+          type: 'string',
+          description: 'Opcional. Código da função orçamentária, ex.: "10" Saúde, "12" Educação.',
+        },
+        pagina: { type: 'integer' },
       },
       required: ['ano'],
     },
@@ -496,10 +501,15 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+const page = (input: Record<string, unknown>) => (input.pagina ? Number(input.pagina) : 1);
+const opt = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v));
+
 export async function dispatchTool(name: string, input: Record<string, unknown>): Promise<unknown> {
   switch (name) {
     case 'search_orgaos':
       return await searchOrgaos(String(input.query));
+    case 'search_orgaos_siape':
+      return await searchOrgaosSiape(String(input.query));
     case 'get_despesas_por_orgao':
       return await getDespesasPorOrgao({
         codigoOrgao: String(input.codigo_orgao),
@@ -513,89 +523,97 @@ export async function dispatchTool(name: string, input: Record<string, unknown>)
         .slice(0, 6);
       // At most 3 Portal calls in flight: the key is shared by every
       // concurrent /ask, and the Portal rate-limits per key.
-      const results: { ano: number; despesas: DespesaPorFuncao[] }[] = [];
+      const results: { ano: number; despesas: DespesaAnual[] }[] = [];
       for (let i = 0; i < anos.length; i += 3) {
         const batch = await Promise.all(
           anos.slice(i, i + 3).map(async (ano) => ({
             ano,
-            despesas: (await getDespesasPorOrgao({ codigoOrgao, ano })) as DespesaPorFuncao[],
+            despesas: await getDespesasPorOrgao({ codigoOrgao, ano }),
           })),
         );
         results.push(...batch);
       }
       return results;
     }
-    case 'get_empenhos':
-      return await getEmpenhos({
-        codigoOrgao: String(input.codigo_orgao),
-        ano: Number(input.ano),
-        pagina: input.pagina ? Number(input.pagina) : 1,
-      });
-    case 'get_contratos':
+    case 'get_contratos': {
+      const min = input.valor_inicial_min;
       return await getContratos({
         codigoOrgao: String(input.codigo_orgao),
         ano: Number(input.ano),
-        ...(input.valor_inicial_min !== undefined
-          ? { valorInicialMin: Number(input.valor_inicial_min) }
-          : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        ...(min !== undefined && min !== null ? { valorInicialMin: Number(min) } : {}),
+        pagina: page(input),
       });
-    case 'get_servidores':
+    }
+    case 'get_servidores': {
+      const siape = opt(input.codigo_orgao_siape);
+      const cpf = opt(input.cpf);
+      if (!siape && !cpf) throw new Error('get_servidores precisa de codigo_orgao_siape ou cpf');
       return await getServidores({
-        codigoOrgao: String(input.codigo_orgao),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        ...(siape ? { codigoOrgaoSiape: siape } : {}),
+        ...(cpf ? { cpf } : {}),
+        pagina: page(input),
       });
+    }
     case 'get_viagens':
       return await getViagens({
+        codigoOrgao: String(input.codigo_orgao),
         ano: Number(input.ano),
-        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        mes: Number(input.mes),
+        pagina: page(input),
       });
-    case 'get_licitacoes':
+    case 'get_licitacoes': {
+      const modalidade = opt(input.modalidade);
       return await getLicitacoes({
+        codigoOrgao: String(input.codigo_orgao),
         ano: Number(input.ano),
-        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
-        ...(input.modalidade !== undefined ? { modalidade: Number(input.modalidade) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        mes: Number(input.mes),
+        ...(modalidade ? { modalidade } : {}),
+        pagina: page(input),
       });
-    case 'get_cartoes':
+    }
+    case 'get_cartoes': {
+      const orgao = opt(input.codigo_orgao);
+      const cpf = opt(input.cpf_portador);
       return await getCartoes({
         ano: Number(input.ano),
-        ...(input.codigo_orgao ? { codigoOrgao: String(input.codigo_orgao) } : {}),
-        ...(input.cpf_portador ? { cpfPortador: String(input.cpf_portador) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        ...(input.mes ? { mes: Number(input.mes) } : {}),
+        ...(orgao ? { codigoOrgao: orgao } : {}),
+        ...(cpf ? { cpfPortador: cpf } : {}),
+        pagina: page(input),
       });
-    case 'get_pep':
+    }
+    case 'get_pep': {
+      const cpf = opt(input.cpf);
+      const nome = opt(input.nome);
       return await getPep({
-        ...(input.cpf ? { cpf: String(input.cpf) } : {}),
-        ...(input.nome ? { nome: String(input.nome) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        ...(cpf ? { cpf } : {}),
+        ...(nome ? { nome } : {}),
+        pagina: page(input),
       });
-    case 'get_imoveis_funcionais':
-      return await getImoveisFuncionais({
-        ...(input.cpf ? { cpf: String(input.cpf) } : {}),
-        ...(input.nome ? { nome: String(input.nome) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
-      });
-    case 'get_emendas':
+    }
+    case 'get_imoveis_funcionais': {
+      const orgao = opt(input.codigo_orgao);
+      return await getImoveis({ ...(orgao ? { codigoOrgao: orgao } : {}), pagina: page(input) });
+    }
+    case 'get_emendas': {
+      const nomeAutor = opt(input.nome_autor);
+      const tipoAutor = opt(input.tipo_autor);
+      const codigoFuncao = opt(input.codigo_funcao);
       return await getEmendas({
         ano: Number(input.ano),
-        ...(input.nome_autor ? { nomeAutor: String(input.nome_autor) } : {}),
-        ...(input.tipo_autor ? { tipoAutor: String(input.tipo_autor) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
+        ...(nomeAutor ? { nomeAutor } : {}),
+        ...(tipoAutor ? { tipoAutor } : {}),
+        ...(codigoFuncao ? { codigoFuncao } : {}),
+        pagina: page(input),
       });
+    }
     case 'get_ceis':
-      return await getCeis({
-        ...(input.cpf_cnpj ? { cpfCnpj: String(input.cpf_cnpj) } : {}),
-        ...(input.nome ? { nome: String(input.nome) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
-      });
-    case 'get_cnep':
-      return await getCnep({
-        ...(input.cpf_cnpj ? { cpfCnpj: String(input.cpf_cnpj) } : {}),
-        ...(input.nome ? { nome: String(input.nome) } : {}),
-        pagina: input.pagina ? Number(input.pagina) : 1,
-      });
+    case 'get_cnep': {
+      const cpfCnpj = opt(input.cpf_cnpj);
+      const nome = opt(input.nome);
+      const q = { ...(cpfCnpj ? { cpfCnpj } : {}), ...(nome ? { nome } : {}), pagina: page(input) };
+      return name === 'get_ceis' ? await getCeis(q) : await getCnep(q);
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

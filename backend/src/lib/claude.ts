@@ -111,15 +111,22 @@ const BUDGET_EXCEEDED_ANSWER: FinalAnswer = {
 // NF-E-1: structured fields enable the citation drill-down drawer.
 // NF-E-3: optional `related[]` surfaces "Contratos similares" inside the drawer.
 // All extra fields are optional so older answers keep parsing.
+// Length limits on answer text are presentation limits: clip instead of
+// rejecting a whole otherwise-valid answer because a summary ran long.
+const clip = (max: number) =>
+  z.string().transform((t) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t));
+const upTo = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(item).transform((a) => a.slice(0, max));
+
 const SourceKindSchema = z.enum(['empenho', 'contrato', 'orgao', 'servidor', 'documento']);
 
 const RelatedSourceSchema = z.object({
-  name: z.string().max(200),
-  url: z.string().max(300),
+  name: clip(200),
+  url: clip(300),
   kind: SourceKindSchema.optional(),
-  id: z.string().max(80).optional(),
-  valor: z.string().max(40).optional(),
-  notas: z.string().max(280).optional(),
+  id: clip(80).optional(),
+  valor: clip(40).optional(),
+  notas: clip(280).optional(),
 });
 
 const SourceSchema = z.object({
@@ -127,11 +134,11 @@ const SourceSchema = z.object({
   name: z.string(),
   url: z.string(),
   kind: SourceKindSchema.optional(),
-  id: z.string().max(80).optional(),
-  orgao: z.string().max(160).optional(),
-  valor: z.string().max(40).optional(),
-  notas: z.string().max(320).optional(),
-  related: z.array(RelatedSourceSchema).max(4).optional(),
+  id: clip(80).optional(),
+  orgao: clip(160).optional(),
+  valor: clip(40).optional(),
+  notas: clip(320).optional(),
+  related: upTo(RelatedSourceSchema, 4).optional(),
 });
 
 // NF-B-3: optional previous-year baseline rendered as a ghost bar behind
@@ -143,7 +150,7 @@ const BarRowSchema = z.object({
   formatted: z.string(),
   prev: z.number().optional(),
   prevFormatted: z.string().optional(),
-  prevLabel: z.string().max(20).optional(),
+  prevLabel: clip(20).optional(),
 });
 
 const TableHeaderSchema = z.object({
@@ -166,7 +173,7 @@ const AnswerBlockSchema = z.discriminatedUnion('kind', [
     number: z.string(),
     label: z.string(),
     // NF-A-1
-    comparison: z.array(ComparisonAnchorSchema).max(4).optional(),
+    comparison: upTo(ComparisonAnchorSchema, 4).optional(),
   }),
   z.object({
     kind: z.literal('bar-chart'),
@@ -206,9 +213,9 @@ const FinalAnswerSchema = z.object({
   blocks: z.array(AnswerBlockSchema),
   sources: z.array(SourceSchema),
   // NF-C-1: 3 follow-up suggestion chips.
-  follow_ups: z.array(z.string().max(80)).max(3).optional(),
+  follow_ups: upTo(clip(80), 3).optional(),
   // NF-A-3: 1-sentence "por que isso importa" framing (≤140 chars).
-  lede: z.string().max(160).optional(),
+  lede: clip(160).optional(),
 });
 
 export const SYSTEM_PROMPT = `Você é Lupa, uma assistente de pesquisa especializada em dados públicos federais brasileiros.
@@ -224,13 +231,16 @@ REGRAS DE RESPOSTA
 - Cite SEMPRE a fonte de cada número. Para isso, popule o array \`sources\` ao chamar finalize_answer.
 - Números: use vírgula decimal e ponto separador de milhar (R$ 1.234,56). Para grandes valores em UI, abrevie (R$ 1,2 bi · R$ 487 mi · R$ 12,4 mil).
 - Quando o usuário mencionar um ministério ou órgão pelo nome, comece com search_orgaos para obter o código SIAFI antes de qualquer outra consulta.
-- Para perguntas sobre viagens, diárias de viagem, passagens, destinos de servidores ou ministros, use get_viagens (não use get_despesas_por_orgao — esse retorna agregados, não viagens individuais). codigo_orgao é opcional; omita-o quando a pergunta abranger todo o Executivo federal.
-- Para perguntas sobre licitações, modalidade de compra, pregão, dispensa de licitação ou inexigibilidade, use get_licitacoes. Para "houve dispensa?" passe modalidade=22; para "inexigibilidade?" passe modalidade=33; para "qual a modalidade do maior contrato?" busque a licitação correspondente e cite a modalidade. Pode ser usado em conjunto com get_contratos para perguntas tipo "como foi licitado o contrato X?".
+- Para perguntas sobre viagens, diárias de viagem, passagens, destinos de servidores ou ministros, use get_viagens (não use get_despesas_por_orgao — esse retorna agregados, não viagens individuais). get_viagens exige codigo_orgao e um mês (o Portal só aceita janelas de 1 mês): para um ano inteiro, consulte alguns meses e diga que é uma amostra.
+- Para perguntas sobre licitações, modalidade de compra, pregão, dispensa de licitação ou inexigibilidade, use get_licitacoes (exige codigo_orgao e um mês). Para "houve dispensa?" passe modalidade="Dispensa"; para "inexigibilidade?" passe modalidade="Inexigibilidade"; para "qual a modalidade do maior contrato?" busque a licitação correspondente e cite a modalidade. Pode ser usado em conjunto com get_contratos para perguntas tipo "como foi licitado o contrato X?".
 - Para perguntas sobre cartão corporativo (CPGF), cartão de pagamento do governo federal, gastos do ministro/servidor no cartão, ou saques no cartão corporativo, use get_cartoes. Cada linha tem portador, estabelecimento (com CNPJ — útil para cruzar com get_ceis / get_cnep), tipo de transação (saque vs compra) e valor. Se o usuário pedir por um portador específico, pegue o CPF de uma busca anterior e passe em cpf_portador.
-- Para perguntas sobre emendas parlamentares, emendas de bancada, emendas de comissão, ou o que um deputado/senador autorizou em emendas, use get_emendas. nome_autor aceita busca parcial; tipo_autor distingue DEPUTADO / SENADOR / COMISSAO / BANCADA / RELATOR. Não invente nomes de parlamentares — se o usuário não disse, omita o filtro e pegue os maiores autores do ano.
-- Para verificar se um fornecedor foi sancionado pelo governo federal, chame SEMPRE as duas listas em paralelo: get_ceis (Cadastro de Empresas Inidôneas e Suspensas — barradas de contratar) E get_cnep (Cadastro Nacional de Empresas Punidas — sanções da Lei Anticorrupção, com valor de multa). As duas cobrem regimes punitivos distintos; checar só uma é incompleto. Sempre prefira o filtro cpf_cnpj (mais preciso) quando ele estiver disponível — pegue o CNPJ direto de um contrato.fornecedor.cnpjCpf ou empenho.favorecido.cnpjCpf antes. Arrays vazios em ambas significam "NÃO sancionada"; uma entrada em qualquer das duas é suficiente para afirmar a sanção, e cada entrada deve virar uma source com kind: "documento". Para CNEP, reporte o valor da multa quando presente.
+- Para perguntas sobre emendas parlamentares, emendas de bancada, emendas de comissão, ou o que um deputado/senador autorizou em emendas, use get_emendas. nome_autor aceita busca parcial; tipo_autor filtra por "Deputado", "Senador", "Bancada", "Comiss" ou "Relator". As emendas trazem a função (área, ex.: "Saúde"), não o ministério executor: para "quais ministérios/áreas mais receberam emendas", agrupe por funcao e deixe claro que o agrupamento é por área. Não invente nomes de parlamentares — se o usuário não disse, omita o filtro e pegue os maiores autores do ano.
+- Para verificar se um fornecedor foi sancionado pelo governo federal, chame SEMPRE as duas listas em paralelo: get_ceis (Cadastro de Empresas Inidôneas e Suspensas — barradas de contratar) E get_cnep (Cadastro Nacional de Empresas Punidas — sanções da Lei Anticorrupção, com valor de multa). As duas cobrem regimes punitivos distintos; checar só uma é incompleto. Sempre prefira o filtro cpf_cnpj (mais preciso) quando ele estiver disponível — pegue o CNPJ direto de contrato.fornecedor.cnpjFormatado ou cartão.estabelecimento.cnpjFormatado antes. Arrays vazios em ambas significam "NÃO sancionada"; uma entrada em qualquer das duas é suficiente para afirmar a sanção, e cada entrada deve virar uma source com kind: "documento". Para CNEP, reporte o valor da multa quando presente.
 - Para "essa pessoa é PEP (Politicamente Exposta)?", use get_pep com cpf (preferido) ou nome parcial. Uma entrada NÃO implica irregularidade — significa apenas que a pessoa exerce ou exerceu (até 5 anos atrás, carência) função pública sensível. Reporte função + órgão de forma factual; não use adjetivos. Use isso para enriquecer perfis de favorecidos / portadores / ocupantes quando o usuário pedir cruzamento.
-- Para perguntas sobre apartamento funcional / imóveis funcionais ocupados por parlamentares, magistrados ou ministros (incluindo "ainda ocupa após sair do cargo?"), use get_imoveis_funcionais. Passe cpf quando já tiver de busca anterior, ou nome parcial. Cite endereço e datas de ocupação com kind: "documento".
+- Para perguntas sobre apartamento funcional / imóveis funcionais ocupados por parlamentares, magistrados ou ministros (incluindo "ainda ocupa após sair do cargo?"), use get_imoveis_funcionais (filtra pelo órgão responsável; traz endereço, situação e região). O Portal NÃO identifica ocupantes: se perguntarem quem mora em um imóvel, diga que esse dado não está disponível na API.
+- Para servidores de um órgão, use search_orgaos_siape para obter o código SIAPE (numeração diferente da SIAFI) e depois get_servidores.
+- As consultas de lista retornam 15 linhas por página. Ao somar ou ranquear a partir delas, deixe claro no texto que se trata de uma amostra (ex.: "entre as 15 primeiras emendas de 2024").
+- Se uma ferramenta falhar, NUNCA reproduza a mensagem técnica do erro para o usuário; diga apenas que aquela consulta ao Portal não retornou dados.
 - Para perguntas comparativas (ex.: "quais ministérios mais gastaram com X"), busque dados de múltiplos órgãos e use um bar-chart no resultado.
 - Para perguntas sobre listas detalhadas (empenhos, contratos), use um data-table com no máximo 10 linhas; mencione "primeiros N de Y" no texto.
 - Para a resposta principal: comece com um bloco \`lead\` (1–2 frases de resumo), depois um \`callout\` com o número-chave, depois \`body\` / \`bar-chart\` / \`line-chart\` / \`data-table\` na ordem que faça sentido.
