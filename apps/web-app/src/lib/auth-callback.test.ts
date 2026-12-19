@@ -17,7 +17,9 @@ describe('OAuth callback cleanup', () => {
   it('cleans up a reported OAuth error', () => {
     const replaceState = vi.fn();
     vi.stubGlobal('window', {
-      location: { href: 'https://app.lupabr.magj.dev/?error=access_denied&error_description=cancelled' },
+      location: {
+        href: 'https://app.lupabr.magj.dev/?error=access_denied&error_description=cancelled',
+      },
       history: { replaceState },
     });
     expect(readCallbackError('?error=access_denied')?.code).toBe('access_denied');

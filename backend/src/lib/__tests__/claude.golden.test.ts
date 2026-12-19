@@ -43,7 +43,6 @@ vi.mock('@anthropic-ai/bedrock-sdk', () => {
 // finalize_answer), so this mock is only here for safety if a future
 // edit accidentally drives a tool round.
 vi.mock('../portal', () => ({
-  configurePortal: vi.fn(),
   searchOrgaos: vi.fn(),
   getDespesasPorOrgao: vi.fn(),
   getEmpenhos: vi.fn(),

@@ -93,6 +93,29 @@ export async function incrementUserQuota(
 }
 
 /**
+ * Give back one unit of today's quota after a request that failed on our side
+ * (Bedrock/Portal/DynamoDB error), so users aren't charged for our outages.
+ * Conditional on count > 0 so a refund can never drive the counter negative.
+ * Best-effort: failures are swallowed — a lost refund is cheaper than a 500.
+ */
+export async function refundUserQuota(userSub: string): Promise<void> {
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { PK: `USER#${userSub}`, SK: `QUOTA#${currentBRDate()}` },
+        UpdateExpression: 'SET #count = #count - :one',
+        ConditionExpression: '#count > :zero',
+        ExpressionAttributeNames: { '#count': 'count' },
+        ExpressionAttributeValues: { ':one': 1, ':zero': 0 },
+      }),
+    );
+  } catch {
+    // best-effort
+  }
+}
+
+/**
  * Resolve the daily question limit for a user. Default: 5 (free tier).
  * Future: read `tier` attribute from the user profile (press → 50, admin → ∞).
  */

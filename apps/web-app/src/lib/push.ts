@@ -8,7 +8,10 @@
  */
 import { getIdToken } from './auth';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.magj.dev').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.magj.dev').replace(
+  /\/$/,
+  '',
+);
 
 export const pushSupported = (): boolean => {
   if (typeof window === 'undefined') return false;

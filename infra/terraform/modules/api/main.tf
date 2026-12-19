@@ -146,7 +146,7 @@ resource "aws_lambda_function" "ask" {
   function_name                  = "${var.project}-${var.stage}-ask"
   role                           = aws_iam_role.lambda.arn
   handler                        = "index.handler"
-  runtime                        = "nodejs20.x"
+  runtime                        = "nodejs22.x"
   filename                       = data.archive_file.ask.output_path
   source_code_hash               = data.archive_file.ask.output_base64sha256
   memory_size                    = 1024
@@ -167,7 +167,7 @@ resource "aws_lambda_function" "conversations" {
   function_name                  = "${var.project}-${var.stage}-conversations"
   role                           = aws_iam_role.lambda.arn
   handler                        = "index.handler"
-  runtime                        = "nodejs20.x"
+  runtime                        = "nodejs22.x"
   filename                       = data.archive_file.conversations.output_path
   source_code_hash               = data.archive_file.conversations.output_base64sha256
   memory_size                    = 512
@@ -214,7 +214,7 @@ resource "aws_lambda_function" "presignup" {
   function_name    = "${var.project}-${var.stage}-presignup"
   role             = aws_iam_role.presignup.arn
   handler          = "index.handler"
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   filename         = data.archive_file.presignup.output_path
   source_code_hash = data.archive_file.presignup.output_base64sha256
   memory_size      = 256
@@ -266,7 +266,7 @@ resource "aws_lambda_function" "trending" {
   function_name                  = "${var.project}-${var.stage}-trending"
   role                           = aws_iam_role.trending.arn
   handler                        = "index.handler"
-  runtime                        = "nodejs20.x"
+  runtime                        = "nodejs22.x"
   filename                       = data.archive_file.trending.output_path
   source_code_hash               = data.archive_file.trending.output_base64sha256
   memory_size                    = 256
@@ -324,7 +324,7 @@ resource "aws_lambda_function" "share" {
   function_name                  = "${var.project}-${var.stage}-share"
   role                           = aws_iam_role.share.arn
   handler                        = "index.handler"
-  runtime                        = "nodejs20.x"
+  runtime                        = "nodejs22.x"
   filename                       = data.archive_file.share.output_path
   source_code_hash               = data.archive_file.share.output_base64sha256
   memory_size                    = 256
@@ -425,7 +425,7 @@ resource "aws_lambda_function" "waitlist" {
   function_name                  = "${var.project}-${var.stage}-waitlist"
   role                           = aws_iam_role.waitlist.arn
   handler                        = "index.handler"
-  runtime                        = "nodejs20.x"
+  runtime                        = "nodejs22.x"
   filename                       = data.archive_file.waitlist.output_path
   source_code_hash               = data.archive_file.waitlist.output_base64sha256
   memory_size                    = 256
@@ -456,8 +456,9 @@ resource "aws_apigatewayv2_api" "this" {
   protocol_type = "HTTP"
   cors_configuration {
     # NF-D-1: trending is public + read by both the marketing and app origins.
+    # localhost origins: local dev calls the prod API directly (no Vite proxy).
     allow_origins = [var.cors_origin, "https://${var.domain}", "http://localhost:5173", "http://localhost:5174"]
-    allow_methods = ["GET", "POST", "DELETE", "OPTIONS"]
+    allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
     allow_headers = ["Authorization", "Content-Type", "Idempotency-Key"]
     max_age       = 600
   }

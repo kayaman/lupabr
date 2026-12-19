@@ -9,14 +9,11 @@
  *   https://api.portaldatransparencia.gov.br/swagger-ui/index.html
  */
 import { z } from 'zod';
+import { getPortalApiKey, invalidateSecretsCache, portalSecretId } from './secrets';
 
 const BASE = 'https://api.portaldatransparencia.gov.br/api-de-dados';
-
-let apiKey: string | null = null;
-
-export function configurePortal(key: string) {
-  apiKey = key;
-}
+const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_ATTEMPTS = 3; // 1 try + 2 retries
 
 export class PortalShapeError extends Error {
   constructor(
@@ -28,33 +25,115 @@ export class PortalShapeError extends Error {
   }
 }
 
+export class PortalHttpError extends Error {
+  constructor(
+    readonly path: string,
+    readonly status: number,
+    detail: string,
+  ) {
+    super(`Portal ${status} on ${path}: ${detail.slice(0, 200)}`);
+    this.name = 'PortalHttpError';
+  }
+}
+
+/**
+ * Retry policy for one failed Portal attempt.
+ *
+ * @param failure  `status` is the HTTP status, or `'timeout'` / `'network'`
+ *                 when no response arrived. `retryAfter` is the parsed
+ *                 Retry-After header in seconds, when the Portal sent one.
+ * @param attempt  1-based number of the attempt that just failed.
+ * @returns        milliseconds to wait before the next attempt, or `null`
+ *                 to give up and surface the error to the tool loop.
+ *
+ * Constraints: the whole /ask run must finish inside the Lambda timeout, the
+ * Portal key is shared by every concurrent /ask (so hammering on 429 hurts
+ * everyone), and 401 is handled separately (cache invalidation) — don't
+ * retry it here.
+ */
+export function retryDelayMs(
+  failure: { status: number | 'timeout' | 'network'; retryAfter?: number },
+  attempt: number,
+): number | null {
+  const { status, retryAfter } = failure;
+  // A timeout already burned 10s of a ~30s budget; another try rarely fits.
+  if (status === 'timeout') return null;
+  const transient = status === 'network' || status === 429 || (status >= 500 && status <= 599);
+  if (!transient) return null;
+  if (retryAfter !== undefined) {
+    // Honour the Portal's ask only when it fits the request budget.
+    return retryAfter <= MAX_RETRY_DELAY_MS / 1000 ? retryAfter * 1000 : null;
+  }
+  // Exponential backoff (300ms, 600ms…) with full jitter so parallel
+  // requests that failed together don't retry in lockstep.
+  const base = Math.min(300 * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS);
+  return Math.round(base / 2 + Math.random() * (base / 2));
+}
+
+const MAX_RETRY_DELAY_MS = 2_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function request<T>(
   path: string,
   schema: z.ZodType<T>,
   query: Record<string, string | number | undefined>,
 ): Promise<T> {
-  if (!apiKey) throw new Error('Portal API key not configured');
   const url = new URL(`${BASE}${path}`);
   for (const [k, v] of Object.entries(query)) {
     if (v === undefined || v === null || v === '') continue;
     url.searchParams.set(k, String(v));
   }
-  const res = await fetch(url, {
-    headers: {
-      'chave-api-dados': apiKey,
-      Accept: 'application/json',
-    },
-  });
-  if (!res.ok) {
+
+  let refreshedKey = false;
+  for (let attempt = 1; ; attempt++) {
+    // Read through the TTL cache every call so a rotated key is picked up
+    // without waiting for the container to recycle.
+    const apiKey = await getPortalApiKey();
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { 'chave-api-dados': apiKey, Accept: 'application/json' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (e) {
+      const status = e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network';
+      const delay = attempt < MAX_ATTEMPTS ? retryDelayMs({ status }, attempt) : null;
+      if (delay === null) {
+        throw new PortalHttpError(path, 0, status === 'timeout' ? 'timed out' : String(e));
+      }
+      await sleep(delay);
+      continue;
+    }
+
+    if (res.ok) {
+      const json: unknown = await res.json();
+      const parsed = schema.safeParse(json);
+      if (!parsed.success) throw new PortalShapeError(path, parsed.error.issues);
+      return parsed.data;
+    }
+
     const text = await res.text().catch(() => '');
-    throw new Error(`Portal ${res.status} ${res.statusText} on ${path}: ${text.slice(0, 200)}`);
+    if (res.status === 401 && !refreshedKey) {
+      // Key was rotated or revoked: drop the cached value and try once more.
+      invalidateSecretsCache(portalSecretId());
+      refreshedKey = true;
+      continue;
+    }
+    const retryAfterHeader = Number.parseInt(res.headers.get('retry-after') ?? '', 10);
+    const delay =
+      attempt < MAX_ATTEMPTS && res.status !== 401
+        ? retryDelayMs(
+            {
+              status: res.status,
+              ...(Number.isFinite(retryAfterHeader) ? { retryAfter: retryAfterHeader } : {}),
+            },
+            attempt,
+          )
+        : null;
+    if (delay === null) throw new PortalHttpError(path, res.status, text);
+    await sleep(delay);
   }
-  const json: unknown = await res.json();
-  const parsed = schema.safeParse(json);
-  if (!parsed.success) {
-    throw new PortalShapeError(path, parsed.error.issues);
-  }
-  return parsed.data;
 }
 
 // Schemas — `loose` so unexpected fields are kept (we just don't trust the model
