@@ -63,7 +63,7 @@ variable "open_access" {
 variable "google_client_id" {
   type        = string
   description = "Google OAuth web client ID (public value); empty disables Google sign-in"
-  default     = ""
+  default     = "842989578062-977s529qmpi32q3bscrlbf4k1bnnme7r.apps.googleusercontent.com"
 }
 
 variable "google_client_secret_name" {
