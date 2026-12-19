@@ -2,8 +2,8 @@
  * NF-C-2 phase 2: golden tests for the implicit-context follow-up
  * behavior pinned via the system prompt.
  *
- * The Anthropic SDK is fully mocked. Each scenario hands runChat a
- * canned `messages.create` response that simulates the model's intended
+ * The Bedrock Runtime client is fully mocked. Each scenario hands runChat a
+ * canned Converse response that simulates the model's intended
  * behavior given C-2's "MEMÓRIA DE CONTEXTO" rules. Tests assert:
  *   1. The system prompt fed to Anthropic actually contains the C-2
  *      directives (regression net for accidental prompt deletions).
@@ -21,18 +21,21 @@
  * Zod validator, not these tests.
  */
 
-import type Anthropic from '@anthropic-ai/sdk';
+import type { Message } from '@aws-sdk/client-bedrock-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // We mock the whole SDK module so importing claude.ts doesn't try to talk
-// to the real Anthropic API. The test sets `mockCreate` to whichever
-// canned response each scenario needs.
-const mockCreate = vi.fn();
+// to Bedrock. `mockCreate` receives each ConverseCommand's input and returns
+// whichever canned response the scenario needs.
+const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }));
 
-vi.mock('@anthropic-ai/bedrock-sdk', () => {
+vi.mock('@aws-sdk/client-bedrock-runtime', () => {
   return {
-    AnthropicBedrock: class FakeAnthropic {
-      messages = { create: mockCreate };
+    BedrockRuntimeClient: class FakeBedrock {
+      send = (cmd: { input: unknown }) => mockCreate(cmd.input);
+    },
+    ConverseCommand: class {
+      constructor(public input: unknown) {}
     },
   };
 });
@@ -51,7 +54,7 @@ vi.mock('../portal', () => ({
   PortalShapeError: class PortalShapeError extends Error {},
 }));
 
-import { SYSTEM_PROMPT, runChat } from '../claude';
+import { SYSTEM_PROMPT, buildHistoryFromStored, runChat, toConverseTools } from '../claude';
 
 beforeEach(() => {
   mockCreate.mockReset();
@@ -67,17 +70,17 @@ afterEach(() => {
  */
 function cannedFinalize(payload: Record<string, unknown>) {
   return {
-    content: [
-      {
-        type: 'tool_use',
-        id: 'toolu_test_finalize',
-        name: 'finalize_answer',
-        input: payload,
+    output: {
+      message: {
+        role: 'assistant',
+        content: [
+          { toolUse: { toolUseId: 'tooluse_finalize', name: 'finalize_answer', input: payload } },
+        ],
       },
-    ],
-    stop_reason: 'tool_use',
-    usage: { input_tokens: 100, output_tokens: 50 },
-  } as unknown as Anthropic.Message;
+    },
+    stopReason: 'tool_use',
+    usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150 },
+  };
 }
 
 const SAMPLE_FINAL = {
@@ -117,7 +120,7 @@ describe('NF-C-2 golden: system prompt directives', () => {
 
 type Scenario = {
   name: string;
-  history: Anthropic.MessageParam[];
+  history: Message[];
   question: string;
   /** Substring expected in the LATEST user message (fenced follow-up). */
   fencedQuestionContains: string;
@@ -136,8 +139,8 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'year shift — "e em 2023?" inherits ministry + metric',
     history: [
-      { role: 'user', content: 'Quanto a Saúde gastou em diárias em 2024?' },
-      { role: 'assistant', content: 'Em 2024 a Saúde gastou R$ 487 mi em diárias.' },
+      { role: 'user', content: [{ text: 'Quanto a Saúde gastou em diárias em 2024?' }] },
+      { role: 'assistant', content: [{ text: 'Em 2024 a Saúde gastou R$ 487 mi em diárias.' }] },
     ],
     question: 'e em 2023?',
     fencedQuestionContains: 'e em 2023?',
@@ -145,8 +148,8 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'ministry shift — "e a Educação?" inherits year + metric',
     history: [
-      { role: 'user', content: 'Quanto a Saúde gastou em diárias em 2024?' },
-      { role: 'assistant', content: 'Em 2024 a Saúde gastou R$ 487 mi em diárias.' },
+      { role: 'user', content: [{ text: 'Quanto a Saúde gastou em diárias em 2024?' }] },
+      { role: 'assistant', content: [{ text: 'Em 2024 a Saúde gastou R$ 487 mi em diárias.' }] },
     ],
     question: 'e a Educação?',
     fencedQuestionContains: 'e a Educação?',
@@ -154,8 +157,8 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'region shift — "e no Nordeste?" inherits ministry + year',
     history: [
-      { role: 'user', content: 'Diárias da Saúde em 2024' },
-      { role: 'assistant', content: 'A Saúde gastou R$ 487 mi em diárias.' },
+      { role: 'user', content: [{ text: 'Diárias da Saúde em 2024' }] },
+      { role: 'assistant', content: [{ text: 'A Saúde gastou R$ 487 mi em diárias.' }] },
     ],
     question: 'e no Nordeste?',
     fencedQuestionContains: 'e no Nordeste?',
@@ -163,8 +166,8 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'comparison phrasing — "como compara com Defesa?"',
     history: [
-      { role: 'user', content: 'Diárias da Saúde em 2024' },
-      { role: 'assistant', content: 'A Saúde gastou R$ 487 mi em diárias.' },
+      { role: 'user', content: [{ text: 'Diárias da Saúde em 2024' }] },
+      { role: 'assistant', content: [{ text: 'A Saúde gastou R$ 487 mi em diárias.' }] },
     ],
     question: 'como compara com Defesa?',
     fencedQuestionContains: 'como compara com Defesa?',
@@ -189,13 +192,18 @@ describe('NF-C-2 golden: runChat carries multi-turn history + fences the follow-
 
       expect(mockCreate).toHaveBeenCalledTimes(1);
       const call = mockCreate.mock.calls[0]?.[0] as {
-        system: string;
-        messages: Anthropic.MessageParam[];
+        system: { text: string }[];
+        messages: Message[];
+        toolConfig: { toolChoice: unknown };
+        inferenceConfig: { maxTokens: number };
       };
 
       // System prompt is the SYSTEM_PROMPT export — proves we're not
       // accidentally swapping in a stripped-down prompt.
-      expect(call.system).toBe(SYSTEM_PROMPT);
+      expect(call.system).toEqual([{ text: SYSTEM_PROMPT }]);
+      // Every turn must end in a tool call, and maxTokens is always explicit.
+      expect(call.toolConfig.toolChoice).toEqual({ any: {} });
+      expect(call.inferenceConfig.maxTokens).toBeGreaterThan(0);
 
       // History is forwarded verbatim, in order.
       expect(call.messages.length).toBe(sc.history.length + 1);
@@ -206,8 +214,7 @@ describe('NF-C-2 golden: runChat carries multi-turn history + fences the follow-
       // The fresh user question lands LAST, fenced via <user_question> tags.
       const last = call.messages[call.messages.length - 1];
       expect(last?.role).toBe('user');
-      expect(typeof last?.content).toBe('string');
-      const content = last?.content as string;
+      const content = last?.content?.[0]?.text ?? '';
       expect(content).toMatch(/<user_question>/);
       expect(content).toMatch(/<\/user_question>/);
       expect(content).toContain(sc.fencedQuestionContains);
@@ -219,4 +226,37 @@ describe('NF-C-2 golden: runChat carries multi-turn history + fences the follow-
       expect(result.followUps).toEqual(SAMPLE_FINAL.follow_ups);
     });
   }
+});
+
+describe('buildHistoryFromStored', () => {
+  it('merges consecutive same-role turns and drops a leading assistant turn', () => {
+    expect(
+      buildHistoryFromStored([
+        { role: 'assistant', content: 'orphan' },
+        { role: 'user', content: 'q1' },
+        { role: 'user', content: 'q1 again' },
+        { role: 'assistant', content: 'a1' },
+      ]),
+    ).toEqual([
+      { role: 'user', content: [{ text: 'q1' }, { text: 'q1 again' }] },
+      { role: 'assistant', content: [{ text: 'a1' }] },
+    ]);
+  });
+});
+
+describe('toConverseTools', () => {
+  it('keeps only type/properties/required at the schema top level (Nova constraint)', () => {
+    const [tool] = toConverseTools([
+      {
+        name: 't',
+        description: 'd',
+        input_schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+      },
+    ]);
+    expect(Object.keys(tool?.toolSpec?.inputSchema?.json as object).sort()).toEqual([
+      'properties',
+      'required',
+      'type',
+    ]);
+  });
 });

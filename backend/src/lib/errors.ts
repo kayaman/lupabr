@@ -111,6 +111,22 @@ export function classifyError(e: unknown): ErrorCode {
   const m = e.message;
   // Portal errors first: a Portal 429 must not be reported as a model outage.
   if (e.name === 'PortalHttpError' || e.name === 'PortalShapeError') return 'data_unavailable';
+  // Bedrock: access/billing problems (e.g. INVALID_PAYMENT_INSTRUMENT),
+  // throttling and model outages are all "the assistant is unavailable".
+  if (
+    [
+      'AccessDeniedException',
+      'ThrottlingException',
+      'ServiceUnavailableException',
+      'ModelTimeoutException',
+      'ModelNotReadyException',
+      'ServiceQuotaExceededException',
+      'TimeoutError',
+    ].includes(e.name) ||
+    m.includes('Model access is denied')
+  ) {
+    return 'model_unavailable';
+  }
   if (m.includes('rate limit') || m.includes('429')) return 'model_unavailable';
   if (m.includes('overloaded') || m.includes('Too many requests')) return 'model_unavailable';
   const status = (e as Error & { status?: number }).status;

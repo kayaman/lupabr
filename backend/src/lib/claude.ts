@@ -1,16 +1,99 @@
-import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
-import type Anthropic from '@anthropic-ai/sdk';
+import {
+  BedrockRuntimeClient,
+  type ContentBlock,
+  ConverseCommand,
+  type ConverseCommandOutput,
+  type Message,
+  type Tool,
+  type ToolResultBlock,
+  type ToolUseBlock,
+} from '@aws-sdk/client-bedrock-runtime';
 import { z } from 'zod';
-import { type FinalAnswer, TOOLS, dispatchTool } from '../tools/portal-tools';
+import { type FinalAnswer, TOOLS, type ToolDef, dispatchTool } from '../tools/portal-tools';
 import type { Logger } from './log';
 import { fenceUserQuestion, sanitizeQuestion } from './validate';
 
-const MODEL = process.env.BEDROCK_MODEL_ID ?? 'us.anthropic.claude-sonnet-4-6';
-// Explicit limits: the SDK default (10 min timeout) would outlive the Lambda.
-const BEDROCK_CLIENT_OPTIONS = { timeout: 45_000, maxRetries: 1 } as const;
+// Bedrock Converse is model-neutral: switching between Nova and Claude is
+// only a BEDROCK_MODEL_ID change (plus its IAM grant in Terraform).
+const MODEL = process.env.BEDROCK_MODEL_ID ?? 'us.amazon.nova-2-lite-v1:0';
 const MAX_TOOL_ROUNDS = 8;
-// III-2: hard cap on cumulative tokens per /ask request. ~16k tokens ≈ $0.50.
-const TOKEN_BUDGET = Number.parseInt(process.env.ASK_TOKEN_BUDGET ?? '16000', 10);
+const MAX_OUTPUT_TOKENS = 4096; // always explicit: unset reserves the model max
+// Per-call deadline; the SDK default would outlive the 90s Lambda.
+const MODEL_CALL_TIMEOUT_MS = 45_000;
+// III-2: cap on cumulative tokens (input+output, all rounds) per /ask. The
+// system prompt + tool specs alone are ~8k tokens and are re-sent each round,
+// so the budget must allow several rounds.
+const TOKEN_BUDGET = Number.parseInt(process.env.ASK_TOKEN_BUDGET ?? '120000', 10);
+
+// Adaptive retry covers throttling/5xx; 2 attempts keeps us inside the budget.
+const bedrock = new BedrockRuntimeClient({ maxAttempts: 2, retryMode: 'adaptive' });
+
+/**
+ * Adapt our JSON-Schema tool definitions to Converse `toolSpec`s. Nova only
+ * accepts `type`, `properties` and `required` at the top level of a schema.
+ */
+export function toConverseTools(defs: ToolDef[]): Tool[] {
+  return defs.map((d) => ({
+    toolSpec: {
+      name: d.name,
+      description: d.description,
+      inputSchema: {
+        json: {
+          type: 'object',
+          properties: d.input_schema.properties,
+          ...(d.input_schema.required ? { required: d.input_schema.required } : {}),
+          // biome-ignore lint/suspicious/noExplicitAny: DocumentType is an opaque JSON value
+        } as any,
+      },
+    },
+  }));
+}
+
+const CONVERSE_TOOLS = toConverseTools(TOOLS);
+const FINALIZE_ONLY_TOOLS = toConverseTools(TOOLS.filter((t) => t.name === 'finalize_answer'));
+
+async function converse(args: {
+  system: string;
+  messages: Message[];
+  tools: Tool[];
+  /** Force this specific tool instead of "any tool". */
+  forceTool?: string;
+}): Promise<ConverseCommandOutput> {
+  return await bedrock.send(
+    new ConverseCommand({
+      modelId: MODEL,
+      system: [{ text: args.system }],
+      messages: args.messages,
+      inferenceConfig: { maxTokens: MAX_OUTPUT_TOKENS, temperature: 0 },
+      // `any`: every turn must call a tool (a data tool or finalize_answer),
+      // so the loop never ends on free text that can't be rendered.
+      // The last round of the loop forces finalize_answer, so a model that
+      // keeps fetching still ends with an answer built from what it has.
+      toolConfig: {
+        tools: args.tools,
+        toolChoice: args.forceTool ? { tool: { name: args.forceTool } } : { any: {} },
+      },
+    }),
+    { abortSignal: AbortSignal.timeout(MODEL_CALL_TIMEOUT_MS) },
+  );
+}
+
+function toolUsesOf(res: ConverseCommandOutput): ToolUseBlock[] {
+  return (res.output?.message?.content ?? [])
+    .map((b) => b.toolUse)
+    .filter((t): t is ToolUseBlock => Boolean(t?.name && t.toolUseId));
+}
+
+function textOf(res: ConverseCommandOutput): string {
+  return (res.output?.message?.content ?? [])
+    .map((b) => b.text ?? '')
+    .filter(Boolean)
+    .join('\n');
+}
+
+function usageOf(res: ConverseCommandOutput): number {
+  return (res.usage?.inputTokens ?? 0) + (res.usage?.outputTokens ?? 0);
+}
 
 const BUDGET_EXCEEDED_ANSWER: FinalAnswer = {
   blocks: [
@@ -228,34 +311,32 @@ export type RunChatResult = {
 };
 
 export async function runChat(args: {
-  history: Anthropic.MessageParam[];
+  history: Message[];
   question: string;
   logger?: Logger;
 }): Promise<RunChatResult> {
-  const client = new AnthropicBedrock(BEDROCK_CLIENT_OPTIONS);
   const log = args.logger;
 
   // III-5: sanitize + fence the user's question before it goes into the
   // model context.
   const fenced = fenceUserQuestion(sanitizeQuestion(args.question));
 
-  const messages: Anthropic.MessageParam[] = [...args.history, { role: 'user', content: fenced }];
+  const messages: Message[] = [...args.history, { role: 'user', content: [{ text: fenced }] }];
 
   // III-2: cumulative token tracking
   let tokensUsed = 0;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 4096,
+    const lastRound = round === MAX_TOOL_ROUNDS - 1;
+    const res = await converse({
       system: SYSTEM_PROMPT,
-      tools: TOOLS,
       messages,
+      tools: CONVERSE_TOOLS,
+      ...(lastRound ? { forceTool: 'finalize_answer' } : {}),
     });
+    tokensUsed += usageOf(res);
 
-    tokensUsed += (res.usage?.input_tokens ?? 0) + (res.usage?.output_tokens ?? 0);
-
-    const toolUses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    const toolUses = toolUsesOf(res);
     const finalize = toolUses.find((t) => t.name === 'finalize_answer');
     if (finalize) {
       // III-5: validate finalize_answer shape strictly. Reject malformed
@@ -270,23 +351,24 @@ export async function runChat(args: {
           'finalize_answer did not match the expected schema; rejecting to avoid bad UI',
         );
       }
-      const assistantTextForLog = res.content
-        .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-        .map((b) => b.text)
-        .join('\n');
       const followUps = parsed.data.follow_ups ?? [];
       log?.info('chat finalized', {
+        model: MODEL,
         round,
         tokensUsed,
         blocks: parsed.data.blocks.length,
         followUps: followUps.length,
       });
-      return { answer: parsed.data as FinalAnswer, followUps, assistantTextForLog };
+      return {
+        answer: parsed.data as FinalAnswer,
+        followUps,
+        assistantTextForLog: textOf(res),
+      };
     }
 
-    if (res.stop_reason !== 'tool_use' || toolUses.length === 0) {
+    if (toolUses.length === 0) {
       throw new Error(
-        `Claude stopped without finalize_answer (stop_reason=${res.stop_reason}). Likely a model error.`,
+        `Model stopped without finalize_answer (stopReason=${res.stopReason}). Likely a model error.`,
       );
     }
 
@@ -306,27 +388,27 @@ export async function runChat(args: {
       };
     }
 
-    messages.push({ role: 'assistant', content: res.content });
+    messages.push(res.output?.message as Message);
 
     // Tools requested in the same round are independent (e.g. CEIS + CNEP
     // for one CNPJ), so run them concurrently. Results keep request order.
-    const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
-      toolUses.map(async (t): Promise<Anthropic.ToolResultBlockParam> => {
-        try {
-          const out = await dispatchTool(t.name, t.input as Record<string, unknown>);
-          return {
-            type: 'tool_result',
-            tool_use_id: t.id,
-            content: JSON.stringify(out).slice(0, 60_000),
-          };
-        } catch (err) {
-          return {
-            type: 'tool_result',
-            tool_use_id: t.id,
-            is_error: true,
-            content: err instanceof Error ? err.message : String(err),
-          };
-        }
+    const toolResults: ContentBlock[] = await Promise.all(
+      toolUses.map(async (t): Promise<ContentBlock> => {
+        const result: ToolResultBlock = await dispatchTool(
+          t.name as string,
+          (t.input ?? {}) as Record<string, unknown>,
+        ).then(
+          (out) => ({
+            toolUseId: t.toolUseId,
+            content: [{ text: JSON.stringify(out).slice(0, 60_000) }],
+          }),
+          (err) => ({
+            toolUseId: t.toolUseId,
+            status: 'error',
+            content: [{ text: err instanceof Error ? err.message : String(err) }],
+          }),
+        );
+        return { toolResult: result };
       }),
     );
     messages.push({ role: 'user', content: toolResults });
@@ -372,25 +454,21 @@ export async function runSimplify(args: {
   original: SimplifyInput;
   logger?: Logger;
 }): Promise<RunChatResult> {
-  const client = new AnthropicBedrock(BEDROCK_CLIENT_OPTIONS);
   const log = args.logger;
 
   const userMessage = `Resposta original (em JSON):\n\n${JSON.stringify(args.original, null, 0).slice(0, 30_000)}\n\nReescreva-a em linguagem acessível para um adolescente, mantendo os mesmos números e fontes. Chame finalize_answer.`;
 
-  const res = await client.messages.create({
-    model: MODEL,
-    max_tokens: 4096,
+  // Only finalize_answer is offered: simplify must not fetch new data.
+  const res = await converse({
     system: SIMPLIFY_SYSTEM_PROMPT,
-    tools: TOOLS,
-    messages: [{ role: 'user', content: userMessage }],
+    messages: [{ role: 'user', content: [{ text: userMessage }] }],
+    tools: FINALIZE_ONLY_TOOLS,
   });
 
-  const tokensUsed = (res.usage?.input_tokens ?? 0) + (res.usage?.output_tokens ?? 0);
-  const finalize = res.content
-    .filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
-    .find((t) => t.name === 'finalize_answer');
+  const tokensUsed = usageOf(res);
+  const finalize = toolUsesOf(res).find((t) => t.name === 'finalize_answer');
   if (!finalize) {
-    log?.warn('simplify did not call finalize_answer', { stop_reason: res.stop_reason });
+    log?.warn('simplify did not call finalize_answer', { stopReason: res.stopReason });
     throw new Error('simplify did not call finalize_answer');
   }
   const parsed = FinalAnswerSchema.safeParse(finalize.input);
@@ -414,8 +492,23 @@ export async function runSimplify(args: {
   return { answer: merged, followUps, assistantTextForLog: '[simplify]' };
 }
 
+/**
+ * Converse requires turns to alternate user/assistant and to start with a
+ * user turn. Older histories can hold two user turns in a row (a failed
+ * answer before the fix in ask.ts), so merge consecutive same-role turns.
+ */
 export function buildHistoryFromStored(
   stored: { role: 'user' | 'assistant'; content: string }[],
-): Anthropic.MessageParam[] {
-  return stored.map((m) => ({ role: m.role, content: m.content }));
+): Message[] {
+  const out: Message[] = [];
+  for (const m of stored) {
+    if (!m.content) continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content?.push({ text: m.content });
+    } else if (out.length > 0 || m.role === 'user') {
+      out.push({ role: m.role, content: [{ text: m.content }] });
+    }
+  }
+  return out;
 }
