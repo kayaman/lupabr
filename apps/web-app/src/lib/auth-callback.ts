@@ -33,7 +33,23 @@ export function readCallbackError(
   const code: CognitoCallbackError['code'] = (known as readonly string[]).includes(error)
     ? (error as (typeof known)[number])
     : 'unknown';
-  return { code, description, ptBR: PT_BR[code] };
+  // Our PreSignUp trigger's messages are already PT-BR and user-facing
+  // (closed beta, email held by a Google account): show them as-is.
+  const trigger = PRESIGNUP_PREFIX.exec(description);
+  const ptBR = trigger?.[1]?.trim().replace(/\.?\s*$/, '.') || PT_BR[code];
+  return { code, description, ptBR };
+}
+
+const PRESIGNUP_PREFIX = /^PreSignUp failed with error (.+)$/s;
+
+/**
+ * When the PreSignUp trigger links a first Google sign-in to an existing
+ * local user, Cognito can fail that one redirect with "Already found an
+ * entry for username"; the next attempt signs in to the linked profile.
+ * (Observed Cognito behaviour, not documented: hence a single retry.)
+ */
+export function isFirstLinkError(err: CognitoCallbackError | null): boolean {
+  return !!err && /already found an entry for username/i.test(err.description);
 }
 
 /**

@@ -2,7 +2,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
-import { isAdmin } from '../lib/admin';
+import { hasAccess } from '../lib/admin';
 import {
   deleteConversation,
   getConversation,
@@ -29,7 +29,7 @@ import {
 import { isUlid } from '../lib/validate';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.magj.dev',
+  'Access-Control-Allow-Origin': process.env.CORS_ORIGIN ?? 'https://app.lupabr.com',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, PATCH, OPTIONS',
   'Content-Type': 'application/json',
@@ -66,12 +66,11 @@ export const handler = async (
   const sub = claims?.sub as string | undefined;
   const email = claims?.email as string | undefined;
   if (!sub) return err('auth');
-  // Admin-only beta: same gate as /ask. Defense-in-depth — non-admin
-  // users can't list/read/delete old conversations or push subs even with
-  // a still-valid refresh token. Admins are trusted; phone verification is
-  // not enforced here since admin sign-up no longer requires a phone number.
-  if (!isAdmin(email)) {
-    log.warn('conversations rejected — not admin', { email });
+  // Same access gate as /ask. Defense-in-depth: when access is closed,
+  // users without it can't list/read/delete conversations or push subs
+  // even with a still-valid refresh token.
+  if (!hasAccess(email)) {
+    log.warn('conversations rejected — no access', { email });
     return err('not_admin');
   }
 
@@ -90,7 +89,7 @@ export const handler = async (
   if (method === 'GET' && !id && path.endsWith('/shares')) {
     if (process.env.PUBLIC_LINKS_ENABLED !== 'true') return err('feature_unavailable');
     const items = await listActiveSharesByOwner(sub);
-    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.magj.dev';
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
     return ok(
       200,
       items.map((s) => ({
@@ -315,7 +314,7 @@ export const handler = async (
       token: token.slice(0, 14),
       expiresAt: stored.expiresAt,
     });
-    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.magj.dev';
+    const appOrigin = process.env.APP_ORIGIN ?? 'https://app.lupabr.com';
     return ok(200, {
       token,
       url: `${appOrigin}/c/${id}?t=${token}`,

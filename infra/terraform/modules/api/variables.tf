@@ -51,10 +51,14 @@ variable "public_links_enabled" {
 }
 
 # NF-F-4 phase 1: origin embedded into minted share URLs returned to the
-# user. Default matches the production app domain; staging would override.
+# user. Passed from the root as https://app.<domain>.
 variable "app_origin" {
-  type    = string
-  default = "https://app.lupabr.magj.dev"
+  type = string
+}
+
+variable "open_access" {
+  type    = bool
+  default = false
 }
 
 # Admin-only beta. Comma-separated, case-insensitive. Read by both the

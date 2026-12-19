@@ -1,10 +1,7 @@
 import type { AnswerBlock, Source } from '../types';
 import { getIdToken } from './auth';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.magj.dev').replace(
-  /\/$/,
-  '',
-);
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.lupabr.com').replace(/\/$/, '');
 
 /**
  * V-2: thrown when the API returns 401. The caller should prompt the user to

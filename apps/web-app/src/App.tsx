@@ -14,7 +14,7 @@ import { Sidebar } from './components/Sidebar';
 import { Sources } from './components/Sources';
 import { UpdateToast } from './components/UpdateToast';
 import { WaitlistGate } from './components/WaitlistGate';
-import { isAdmin } from './lib/admin';
+import { hasAccess } from './lib/admin';
 import {
   AuthExpiredError,
   type OwnerShareItem,
@@ -29,10 +29,18 @@ import {
   setConversationStarred,
   simplifyAnswer,
 } from './lib/api';
-import { getCurrentEmail, getCurrentUserOrNull, login, logout, onAuthEvent } from './lib/auth';
+import {
+  getCurrentEmail,
+  getCurrentUserOrNull,
+  login,
+  loginWithGoogle,
+  logout,
+  onAuthEvent,
+} from './lib/auth';
 import {
   type CognitoCallbackError,
   clearCallbackError,
+  isFirstLinkError,
   readCallbackError,
 } from './lib/auth-callback';
 import {
@@ -78,8 +86,9 @@ export function App() {
   // (updated on enqueue and after each drain).
   const [queuedCount, setQueuedCount] = useState(0);
   const drainingRef = useRef(false);
+  const [readCallbackErrorOnce] = useState(() => readCallbackError());
   const [callbackError, setCallbackError] = useState<CognitoCallbackError | null>(() =>
-    readCallbackError(),
+    isFirstLinkError(readCallbackErrorOnce) ? null : readCallbackErrorOnce,
   );
   // NF-F-4 phase 2: owner-side public-share state.
   const [shares, setShares] = useState<OwnerShareItem[]>([]);
@@ -108,6 +117,23 @@ export function App() {
       }
     });
   }, []);
+
+  // First Google sign-in that was just linked to an existing account:
+  // retry once, silently (see isFirstLinkError). The session flag stops a
+  // loop if the retry fails the same way; that case shows the error card.
+  useEffect(() => {
+    const LINK_RETRY_KEY = 'lupa:google-link-retry';
+    if (isFirstLinkError(readCallbackErrorOnce)) {
+      if (!sessionStorage.getItem(LINK_RETRY_KEY)) {
+        sessionStorage.setItem(LINK_RETRY_KEY, '1');
+        void loginWithGoogle();
+      } else {
+        setCallbackError(readCallbackErrorOnce);
+      }
+    } else {
+      sessionStorage.removeItem(LINK_RETRY_KEY);
+    }
+  }, [readCallbackErrorOnce]);
 
   // V-4: dynamic <title> per route. Crawlers without JS see the index.html
   // default; users in-browser get the question reflected in the tab.
@@ -617,7 +643,7 @@ export function App() {
     // so the clipboard payload leads with the citizen-grade framing.
     const text = lede ? `${lede}\n\n${body}` : body;
     try {
-      await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.magj.dev`);
+      await navigator.clipboard.writeText(`${text}\n\nPelo Lupa Brasil — lupabr.com`);
       setCopyToast('Resposta copiada.');
     } catch {
       setCopyToast('Não foi possível copiar.');
@@ -693,7 +719,7 @@ export function App() {
   if (authed === null) {
     return <div className="app" />;
   }
-  if (!isAdmin(email)) {
+  if (!hasAccess(email)) {
     return (
       <>
         {callbackError && (

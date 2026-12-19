@@ -11,8 +11,8 @@ import {
 } from '../lib/waitlist';
 
 const ALLOWED_ORIGINS = new Set([
-  'https://lupabr.magj.dev',
-  'https://app.lupabr.magj.dev',
+  'https://lupabr.com',
+  'https://app.lupabr.com',
   'http://localhost:5173',
   'http://localhost:5174',
 ]);

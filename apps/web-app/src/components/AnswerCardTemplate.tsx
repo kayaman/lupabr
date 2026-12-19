@@ -46,7 +46,7 @@ export const AnswerCardTemplate = forwardRef<HTMLDivElement, { data: AnswerCardD
 
         <footer className="answer-card-footer">
           {data.topSource && <div className="answer-card-source">Fonte: {data.topSource}</div>}
-          <div className="answer-card-url">lupabr.magj.dev</div>
+          <div className="answer-card-url">lupabr.com</div>
         </footer>
       </div>
     );

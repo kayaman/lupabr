@@ -49,7 +49,7 @@ vi.mock('../../lib/ddb', () => ({
   touchConversation: vi.fn(),
 }));
 vi.mock('../../lib/push', () => ({ sendPushToUser: vi.fn() }));
-vi.mock('../../lib/admin', () => ({ isAdmin: () => true }));
+vi.mock('../../lib/admin', () => ({ isAdmin: () => true, hasAccess: () => true }));
 
 import { handler } from '../ask';
 

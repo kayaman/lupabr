@@ -48,6 +48,9 @@ jobs:
               f.write(f"dist={val('web_app_distribution_id')}\n")
               f.write(f"pool_id={val('user_pool_id')}\n")
               f.write(f"client_id={val('user_pool_client_id')}\n")
+              f.write(f"domain={val('domain')}\n")
+              f.write(f"open_access={val('open_access')}\n")
+              f.write(f"google={val('google_signin_enabled')}\n")
           PY
 
       - uses: aws-actions/configure-aws-credentials@v4
@@ -58,12 +61,16 @@ jobs:
       - name: Build web app
         run: npm ci && npm run -w apps/web-app build
         env:
-          VITE_API_BASE_URL: https://api.lupabr.magj.dev
+          VITE_API_BASE_URL: https://api.${{ steps.tf.outputs.domain }}
           VITE_COGNITO_USER_POOL_ID: ${{ steps.tf.outputs.pool_id }}
           VITE_COGNITO_CLIENT_ID: ${{ steps.tf.outputs.client_id }}
-          VITE_COGNITO_DOMAIN: auth.lupabr.magj.dev
-          VITE_AUTH_REDIRECT_SIGN_IN: https://app.lupabr.magj.dev/
-          VITE_AUTH_REDIRECT_SIGN_OUT: https://app.lupabr.magj.dev/
+          VITE_COGNITO_DOMAIN: auth.${{ steps.tf.outputs.domain }}
+          VITE_AUTH_REDIRECT_SIGN_IN: https://app.${{ steps.tf.outputs.domain }}/
+          VITE_AUTH_REDIRECT_SIGN_OUT: https://app.${{ steps.tf.outputs.domain }}/
+          # Access mode and Google button follow the Terraform config, so
+          # enabling Google = set google_client_id, apply, rerun this deploy.
+          VITE_OPEN_ACCESS: ${{ steps.tf.outputs.open_access }}
+          VITE_GOOGLE_SIGNIN: ${{ steps.tf.outputs.google }}
 
       - name: Sync to S3
         run: |

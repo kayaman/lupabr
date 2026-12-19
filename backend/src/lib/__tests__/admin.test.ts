@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isAdmin } from '../admin';
+import { hasAccess, isAdmin } from '../admin';
 
 const ORIGINAL = process.env.ADMIN_EMAILS;
 
@@ -36,5 +36,29 @@ describe('isAdmin', () => {
     expect(isAdmin(undefined)).toBe(false);
     expect(isAdmin(null)).toBe(false);
     expect(isAdmin('')).toBe(false);
+  });
+});
+
+describe('hasAccess', () => {
+  afterEach(() => {
+    // biome-ignore lint/performance/noDelete: see clearAdminEmails.
+    delete process.env.OPEN_ACCESS;
+  });
+
+  it('lets any email through when OPEN_ACCESS=true', () => {
+    process.env.OPEN_ACCESS = 'true';
+    expect(hasAccess('anyone@example.com')).toBe(true);
+  });
+
+  it('still requires an email when open', () => {
+    process.env.OPEN_ACCESS = 'true';
+    expect(hasAccess('')).toBe(false);
+    expect(hasAccess(undefined)).toBe(false);
+  });
+
+  it('falls back to the admin list when not open', () => {
+    process.env.OPEN_ACCESS = 'false';
+    expect(hasAccess('m@rco.sh')).toBe(true);
+    expect(hasAccess('anyone@example.com')).toBe(false);
   });
 });
