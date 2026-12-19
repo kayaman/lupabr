@@ -250,3 +250,18 @@ module "cost" {
   stage       = var.stage
   alert_email = var.alert_email
 }
+
+# ---- lupabr.com (registered at GoDaddy, DNS delegated to Route 53) ----
+# Only the zone for now: the app still serves from var.domain under magj.dev.
+# Moving var.domain to lupabr.com waits until GoDaddy points at these
+# nameservers, because ACM DNS validation needs the delegation to be live.
+# prevent_destroy: recreating the zone assigns new nameservers, which would
+# break resolution until the registrar is updated again.
+resource "aws_route53_zone" "lupabr_com" {
+  name    = "lupabr.com"
+  comment = "lupabr.com public zone - delegated from GoDaddy"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
