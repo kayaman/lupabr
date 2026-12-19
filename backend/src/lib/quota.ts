@@ -1,8 +1,17 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 const TABLE = process.env.DDB_TABLE ?? 'lupabr-prod';
 const QUOTA_TTL_DAYS = 7;
+
+/**
+ * Daily per-user budget in usage units: input tokens + OUTPUT_WEIGHT x output
+ * tokens. Output costs several times more than input, and our input is
+ * mostly the system prompt re-sent each tool round, so weighting output keeps
+ * the budget close to real cost. Default 300k ≈ 5 typical answers (~60k each).
+ */
+const OUTPUT_WEIGHT = Number.parseInt(process.env.OUTPUT_TOKEN_WEIGHT ?? '4', 10);
+const DEFAULT_DAILY_UNITS = 300_000;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
@@ -39,90 +48,11 @@ export class QuotaExceededError extends Error {
   readonly retryAfterSeconds: number;
   readonly limit: number;
   constructor(limit: number, retryAfterSeconds: number) {
-    super(`Quota exceeded (limit=${limit})`);
+    super(`Daily usage budget exhausted (limit=${limit} units)`);
     this.name = 'QuotaExceededError';
     this.limit = limit;
     this.retryAfterSeconds = retryAfterSeconds;
   }
-}
-
-/**
- * III-1: atomically increment the user's daily question counter and reject
- * if the resulting count would exceed `limit`. Conditional update means the
- * over-limit case never increments — accurate accounting under concurrent
- * requests from the same user.
- *
- * Counter is per BR-local day, with a 7-day TTL so old buckets self-clean.
- */
-export async function incrementUserQuota(
-  userSub: string,
-  limit: number,
-): Promise<{ count: number }> {
-  const date = currentBRDate();
-  const expiresAt = Math.floor(Date.now() / 1000) + QUOTA_TTL_DAYS * 24 * 3600;
-
-  try {
-    const res = await ddb.send(
-      new UpdateCommand({
-        TableName: TABLE,
-        Key: { PK: `USER#${userSub}`, SK: `QUOTA#${date}` },
-        UpdateExpression:
-          'SET #count = if_not_exists(#count, :zero) + :one, #expiresAt = :expiresAt',
-        ConditionExpression: 'attribute_not_exists(#count) OR #count < :limit',
-        ExpressionAttributeNames: {
-          '#count': 'count',
-          '#expiresAt': 'expiresAt',
-        },
-        ExpressionAttributeValues: {
-          ':zero': 0,
-          ':one': 1,
-          ':limit': limit,
-          ':expiresAt': expiresAt,
-        },
-        ReturnValues: 'UPDATED_NEW',
-      }),
-    );
-    const count = Number((res.Attributes as { count?: number } | undefined)?.count ?? 0);
-    return { count };
-  } catch (e) {
-    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
-      throw new QuotaExceededError(limit, secondsUntilNextBRMidnight());
-    }
-    throw e;
-  }
-}
-
-/**
- * Give back one unit of today's quota after a request that failed on our side
- * (Bedrock/Portal/DynamoDB error), so users aren't charged for our outages.
- * Conditional on count > 0 so a refund can never drive the counter negative.
- * Best-effort: failures are swallowed — a lost refund is cheaper than a 500.
- */
-export async function refundUserQuota(userSub: string): Promise<void> {
-  if (isQuotaExempt(userSub)) return;
-  try {
-    await ddb.send(
-      new UpdateCommand({
-        TableName: TABLE,
-        Key: { PK: `USER#${userSub}`, SK: `QUOTA#${currentBRDate()}` },
-        UpdateExpression: 'SET #count = #count - :one',
-        ConditionExpression: '#count > :zero',
-        ExpressionAttributeNames: { '#count': 'count' },
-        ExpressionAttributeValues: { ':one': 1, ':zero': 0 },
-      }),
-    );
-  } catch {
-    // best-effort
-  }
-}
-
-/**
- * Resolve the daily question limit for a user. Default: 5 (free tier).
- * Future: read `tier` attribute from the user profile (press → 50, admin → ∞).
- */
-export function dailyLimitFor(_userSub: string): number {
-  const fromEnv = Number.parseInt(process.env.ASK_DAILY_LIMIT ?? '5', 10);
-  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : 5;
 }
 
 /**
@@ -138,8 +68,80 @@ export function isQuotaExempt(userSub: string): boolean {
     .includes(userSub);
 }
 
-/** Charge one question against today's quota, unless the user is exempt. */
-export async function chargeQuota(userSub: string): Promise<void> {
+export function usageUnits(u: { inputTokens: number; outputTokens: number }): number {
+  return Math.max(0, Math.round(u.inputTokens + OUTPUT_WEIGHT * u.outputTokens));
+}
+
+export function dailyUnitLimit(): number {
+  const v = Number.parseInt(process.env.DAILY_UNIT_LIMIT ?? '', 10);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_DAILY_UNITS;
+}
+
+export type UsageSnapshot = {
+  /** Units used today (BR-local day). */
+  used: number;
+  /** Daily budget; null when the user has no limit. */
+  limit: number | null;
+  /** ISO timestamp of the next reset (midnight BRT). */
+  resetsAt: string;
+};
+
+const usageKey = (userSub: string) => ({
+  PK: `USER#${userSub}`,
+  SK: `USAGE#${currentBRDate()}`,
+});
+
+function snapshot(userSub: string, used: number): UsageSnapshot {
+  return {
+    used,
+    limit: isQuotaExempt(userSub) ? null : dailyUnitLimit(),
+    resetsAt: new Date(Date.now() + secondsUntilNextBRMidnight() * 1000).toISOString(),
+  };
+}
+
+export async function getUsage(userSub: string): Promise<UsageSnapshot> {
+  const res = await ddb.send(new GetCommand({ TableName: TABLE, Key: usageKey(userSub) }));
+  return snapshot(userSub, Number((res.Item as { units?: number } | undefined)?.units ?? 0));
+}
+
+/**
+ * Refuse new work once today's budget is spent. This is a pre-check: the
+ * cost of a request is only known after it runs, so a user can overshoot by
+ * at most the requests already in flight. Exempt users always pass.
+ */
+export async function assertWithinBudget(userSub: string): Promise<void> {
   if (isQuotaExempt(userSub)) return;
-  await incrementUserQuota(userSub, dailyLimitFor(userSub));
+  const { used, limit } = await getUsage(userSub);
+  if (limit !== null && used >= limit) {
+    throw new QuotaExceededError(limit, secondsUntilNextBRMidnight());
+  }
+}
+
+/**
+ * Add a finished request's token usage to today's total (atomic ADD, so
+ * concurrent requests can't lose updates). Recorded for exempt users too,
+ * so the owner can see what a day costs. Only successful answers are
+ * recorded: a failure on our side doesn't spend the user's budget.
+ */
+export async function recordUsage(
+  userSub: string,
+  usage: { inputTokens: number; outputTokens: number },
+): Promise<UsageSnapshot> {
+  const res = await ddb.send(
+    new UpdateCommand({
+      TableName: TABLE,
+      Key: usageKey(userSub),
+      UpdateExpression:
+        'ADD units :u, inputTokens :in, outputTokens :out, requests :one SET expiresAt = :exp',
+      ExpressionAttributeValues: {
+        ':u': usageUnits(usage),
+        ':in': usage.inputTokens,
+        ':out': usage.outputTokens,
+        ':one': 1,
+        ':exp': Math.floor(Date.now() / 1000) + QUOTA_TTL_DAYS * 24 * 3600,
+      },
+      ReturnValues: 'UPDATED_NEW',
+    }),
+  );
+  return snapshot(userSub, Number((res.Attributes as { units?: number } | undefined)?.units ?? 0));
 }

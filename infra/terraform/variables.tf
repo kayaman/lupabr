@@ -65,6 +65,14 @@ variable "quota_exempt_subs" {
   default     = "44b83498-10f1-70be-9b91-b7b7f61986c5"
 }
 
+# Daily per-user budget for /ask, in usage units = input tokens +
+# 4 x output tokens (see backend/src/lib/quota.ts). ~60k units per answer.
+variable "daily_unit_limit" {
+  type        = number
+  description = "Daily per-user /ask budget in weighted token units"
+  default     = 300000
+}
+
 variable "waitlist_notify_email" {
   type        = string
   description = "Address that receives SNS notifications for new waitlist signups"

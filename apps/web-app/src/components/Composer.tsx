@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import type { UsageSnapshot } from '../lib/api';
 import { useSpeechRecognition } from '../lib/speech';
+import { UsageMeter } from './UsageMeter';
 
 type ComposerProps = {
   onSend: (q: string) => void;
   disabled?: boolean;
+  /** Today's budget, shown in the footer. */
+  usage?: UsageSnapshot | null;
 };
 
 const MAX_HEIGHT = 200;
 const DRAFT_KEY = 'lupabr.composer.draft';
 
-export function Composer({ onSend, disabled }: ComposerProps) {
+export function Composer({ onSend, disabled, usage }: ComposerProps) {
   const [val, setVal] = useState(() => sessionStorage.getItem(DRAFT_KEY) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -98,6 +102,7 @@ export function Composer({ onSend, disabled }: ComposerProps) {
       <div className="composer-meta">
         <span>↵ enviar</span>
         <span>⇧↵ nova linha</span>
+        <UsageMeter usage={usage ?? null} />
         <span style={{ marginLeft: 'auto' }}>Lupa pode errar. Confira nas fontes citadas.</span>
       </div>
     </div>
