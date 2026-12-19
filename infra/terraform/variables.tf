@@ -28,9 +28,13 @@ variable "github_repo" {
   default = "lupabr"
 }
 
+# Amazon Nova 2 Lite: Anthropic models on this account are blocked by an
+# AWS Marketplace payment-instrument error (INVALID_PAYMENT_INSTRUMENT).
+# Converse is model-neutral, so switching back to Claude is only this value
+# (e.g. "us.anthropic.claude-sonnet-4-6") once billing is fixed.
 variable "bedrock_model_id" {
   type    = string
-  default = "us.anthropic.claude-sonnet-4-6"
+  default = "us.amazon.nova-2-lite-v1:0"
 }
 
 variable "lambda_artifacts_path" {

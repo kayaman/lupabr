@@ -1,4 +1,3 @@
-import type Anthropic from '@anthropic-ai/sdk';
 import {
   type DespesaPorFuncao,
   getCartoes,
@@ -91,7 +90,17 @@ export type FinalAnswer = {
   lede?: string;
 };
 
-export const TOOLS: Anthropic.Tool[] = [
+/**
+ * Provider-neutral tool definition (JSON Schema input). claude.ts adapts
+ * these to the Bedrock Converse `toolSpec` shape.
+ */
+export type ToolDef = {
+  name: string;
+  description: string;
+  input_schema: { type: 'object'; properties: Record<string, unknown>; required?: string[] };
+};
+
+export const TOOLS: ToolDef[] = [
   {
     name: 'search_orgaos',
     description:
@@ -348,7 +357,67 @@ export const TOOLS: Anthropic.Tool[] = [
           type: 'array',
           description:
             'Ordered list of rendered blocks. Use lead first (a 1-2 sentence plain-language summary), then a callout for the headline number, then body paragraphs / charts / tables as needed.',
-          items: { type: 'object' },
+          // One flat item schema (no anyOf): some models only support a
+          // JSON Schema subset. Zod in claude.ts enforces the exact fields
+          // per kind; each description says which kinds use the field.
+          items: {
+            type: 'object',
+            properties: {
+              kind: {
+                type: 'string',
+                enum: [
+                  'lead',
+                  'body',
+                  'callout',
+                  'bar-chart',
+                  'line-chart',
+                  'map-br',
+                  'data-table',
+                ],
+                description:
+                  'Block type. lead/body: text. callout: eyebrow+number+label (+comparison). bar-chart/line-chart: rows of {label,value,formatted}. map-br: rows of {uf,value,formatted}. data-table: headers+rows of string cells.',
+              },
+              text: { type: 'string', description: 'lead, body: the paragraph text.' },
+              eyebrow: {
+                type: 'string',
+                description: 'callout: short context label, e.g. "Saúde · 2024".',
+              },
+              number: {
+                type: 'string',
+                description: 'callout: the headline figure, formatted, e.g. "R$ 487 mi".',
+              },
+              label: { type: 'string', description: 'callout: what the number measures.' },
+              comparison: {
+                type: 'array',
+                description: 'callout (optional): up to 4 comparison anchors.',
+                items: {
+                  type: 'object',
+                  properties: { anchor: { type: 'string' }, text: { type: 'string' } },
+                  required: ['anchor', 'text'],
+                },
+              },
+              accentIdx: {
+                type: 'integer',
+                description: 'bar-chart, line-chart (optional): index of the highlighted row.',
+              },
+              headers: {
+                type: 'array',
+                description: 'data-table: column headers; num=true for numeric columns.',
+                items: {
+                  type: 'object',
+                  properties: { label: { type: 'string' }, num: { type: 'boolean' } },
+                  required: ['label'],
+                },
+              },
+              rows: {
+                type: 'array',
+                description:
+                  'bar-chart/line-chart: [{label, value (number), formatted}]. map-br: [{uf (2-letter UF, uppercase), value, formatted}]. data-table: array of rows, each an array of strings (one per header).',
+                items: {},
+              },
+            },
+            required: ['kind'],
+          },
         },
         sources: {
           type: 'array',
